@@ -1,8 +1,19 @@
-name = "technolab-backend"
-main = "worker.js"
-compatibility_date = "2023-10-30"
+#:schema node_modules/wrangler/config-schema.json
+name = "technolabs-online"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "dist"
+
+[[kv_namespaces]]
+binding = "TECHNOLAB_KV"
+id = "b0e860d5e58b4afca66f933e414d1e2f"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "technolab-db"
-database_id = "05c4788f-9059-4e98-8ab4-91a01ef3786d"
+database_name = "technolabs_db"
+database_id = "4d5e6848-d0ed-4ae8-83ae-6c2ff1251374"
+
+[vars]
+HOSPITAL_NAME = "Hayat Hospital Abha - مستشفى الحياة أبها"
+SYSTEM_VERSION = "TechnoLabs v3.5 Pro / v2.5 Pro"
+ADMIN_OWNER = "Done by Jamal Asiri"
+CUSTOM_DOMAIN = "technolabs.online"
