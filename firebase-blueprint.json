@@ -1,0 +1,227 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile and personal workspace settings for TechnoLab.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "User display name."
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional laboratory section or department."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["staff", "supervisor", "admin"],
+          "description": "Read-only role assigned by system/admin; standard users may only initialize as staff."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "LabNote": {
+      "title": "LabNote",
+      "description": "Cloud-synced laboratory shift note, QC reminder, or CAPA memo stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Short note title."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Detailed shift or CAPA note content."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["shift", "qc", "inventory", "capa"],
+          "description": "Laboratory note category."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "archived"],
+          "description": "Lifecycle status; archived is terminal for non-admin users."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the note is pinned at top."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["ownerId", "title", "content", "category", "status", "pinned", "createdAt", "updatedAt"]
+    },
+    "LabSite": {
+      "title": "LabSite",
+      "description": "User-saved specimen collection hub or referral lab linked via Google Maps Place ID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User-assigned operational label for the site."
+        },
+        "siteType": {
+          "type": "string",
+          "enum": ["collection_hub", "referral_lab", "hospital", "courier_depot"],
+          "description": "Operational laboratory network category."
+        },
+        "googlePlaceId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 256,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Google Maps Place ID (permitted for indefinite storage per Maps Service Terms)."
+        },
+        "courierPriority": {
+          "type": "string",
+          "enum": ["routine", "stat"],
+          "description": "Specimen courier pickup priority."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Operational courier instructions (no patient PHI/HIPAA data)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "inactive"],
+          "description": "Whether the site is active in specimen logistics."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["ownerId", "label", "siteType", "googlePlaceId", "courierPriority", "notes", "status", "createdAt", "updatedAt"]
+    },
+    "WorkspaceLink": {
+      "title": "WorkspaceLink",
+      "description": "Saved reference to a Google Workspace file or resource linked by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "workspaceApp": {
+          "type": "string",
+          "enum": ["sheets", "docs", "slides", "forms", "drive", "calendar", "tasks"],
+          "description": "Originating Google Workspace service."
+        },
+        "resourceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[a-zA-Z0-9_\\-\\.]+$",
+          "description": "Google Workspace resource identifier."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Display title of the linked resource."
+        },
+        "url": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512,
+          "pattern": "^https://[a-zA-Z0-9\\-\\.]+\\.google\\.com/.*$",
+          "description": "Validated Google Workspace HTTPS URL."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional lab team description."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["ownerId", "workspaceApp", "resourceId", "title", "url", "notes", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents restricted strictly to document owner or admin."
+    },
+    "/lab_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/LabNote" },
+      "description": "Cloud-synced laboratory shift, QC, inventory, and CAPA notes scoped by ownerId."
+    },
+    "/lab_sites/{siteId}": {
+      "schema": { "$ref": "#/entities/LabSite" },
+      "description": "Saved Google Maps laboratory network hubs and collection sites scoped by ownerId."
+    },
+    "/workspace_links/{linkId}": {
+      "schema": { "$ref": "#/entities/WorkspaceLink" },
+      "description": "Saved Google Workspace file/calendar/task references scoped by ownerId."
+    }
+  }
+}

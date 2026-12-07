@@ -1,19 +1,118 @@
 #:schema node_modules/wrangler/config-schema.json
+# =============================================================================
+# TechnoLabs v3.5 Pro — Cloudflare Pages & Edge Functions Configuration
+# =============================================================================
+# Project Name  : technolabs-online
+# Primary Domain: https://technolabs.online (and https://www.technolabs.online)
+# Build Command : npm run build (node scripts/build-technolabs-css.mjs && vite build)
+# Output Dir    : dist
+# Functions Dir : functions/ (scoped exclusively to /api/* via public/_routes.json)
+# Static Routes : /technolabs, /lot, /kpi via public/_redirects & HSTS via public/_headers
+# Node Version  : 22 (pinned via .node-version)
+#
+# Note on Custom Domain Routing (Cloudflare Pages):
+#   Pages projects bind custom domains (`technolabs.online` & `www.technolabs.online`)
+#   via Cloudflare Pages Custom Domains + Proxied CNAME (`technolabs-online.pages.dev`),
+#   NOT Workers `routes = [...]`. Edge routing for `/api/*` is controlled by
+#   `public/_routes.json`. Run `npm run cf:dns` to sync DNS, Custom Domains & Full Strict SSL.
+#
+# Required & Optional Encrypted Secrets (NEVER commit secrets to wrangler.toml):
+# Set via Cloudflare Dashboard -> Workers & Pages -> technolabs-online -> Settings ->
+# Variables and Secrets, OR via `npx wrangler pages secret put <KEY> --project-name=technolabs-online`:
+#   - GEMINI_API_KEY          (Required) Gemini Vision & Clinical AI (/api/worker, /api/chat, /api/admin)
+#   - ADMIN_SESSION_SECRET    (Recommended) Persistent HMAC signing key for Admin governance sessions
+#   - ADMIN_RECOVERY_KEY      (Optional) Server-side password recovery key for Admin (32726)
+#   - RESEND_API_KEY          (Optional) Automated critical-result & monthly KPI email notifications
+#   - WHATSAPP_API_TOKEN      (Optional) Meta Cloud / UltraMsg / Webhook bearer token
+#   - WHATSAPP_PHONE_NUMBER_ID (Optional) Meta WhatsApp Cloud API phone number ID
+#   - WHATSAPP_API_URL        (Optional) Custom webhook or UltraMsg endpoint URL
+#   - CALLMEBOT_APIKEY        (Optional) CallMeBot API key
+# =============================================================================
+
 name = "technolabs-online"
 compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
 pages_build_output_dir = "dist"
 
+# Cloudflare KV Namespace — TechnoLabs master_state, ETag meta cache, active sessions & WhatsApp logs
 [[kv_namespaces]]
 binding = "TECHNOLAB_KV"
-id = "b0e860d5e58b4afca66f933e414d1e2f"
+id = "9198769768864fe68cbebd294fd247bf"
 
+# Cloudflare D1 SQL Database — apply schema.sql via `npm run cf:d1:migrate`
 [[d1_databases]]
 binding = "DB"
 database_name = "technolabs_db"
-database_id = "4d5e6848-d0ed-4ae8-83ae-6c2ff1251374"
+database_id = "a34d1bc6-45fb-420d-bfe1-cac5cfb3e7da"
 
+# Non-secret runtime variables (default / shared)
 [vars]
+ENVIRONMENT = "production"
 HOSPITAL_NAME = "Hayat Hospital Abha - مستشفى الحياة أبها"
 SYSTEM_VERSION = "TechnoLabs v3.5 Pro / v2.5 Pro"
 ADMIN_OWNER = "Done by Jamal Asiri"
+ADMIN_OWNER_EMAIL = "alalkmy777@gmail.com"
 CUSTOM_DOMAIN = "technolabs.online"
+WWW_DOMAIN = "www.technolabs.online"
+PAGES_PROJECT_NAME = "technolabs-online"
+APP_URL = "https://technolabs.online"
+API_BASE_PATH = "/api"
+WHATSAPP_PROVIDER = "auto"
+WHATSAPP_TARGET_PHONE = "966505610803"
+WHATSAPP_NOTIFY_ON_SYNC = "false"
+
+# =============================================================================
+# Production Environment (`main` branch -> https://technolabs.online)
+# =============================================================================
+[env.production]
+[env.production.vars]
+ENVIRONMENT = "production"
+HOSPITAL_NAME = "Hayat Hospital Abha - مستشفى الحياة أبها"
+SYSTEM_VERSION = "TechnoLabs v3.5 Pro / v2.5 Pro"
+ADMIN_OWNER = "Done by Jamal Asiri"
+ADMIN_OWNER_EMAIL = "alalkmy777@gmail.com"
+CUSTOM_DOMAIN = "technolabs.online"
+WWW_DOMAIN = "www.technolabs.online"
+PAGES_PROJECT_NAME = "technolabs-online"
+APP_URL = "https://technolabs.online"
+API_BASE_PATH = "/api"
+WHATSAPP_PROVIDER = "auto"
+WHATSAPP_TARGET_PHONE = "966505610803"
+WHATSAPP_NOTIFY_ON_SYNC = "false"
+
+[[env.production.kv_namespaces]]
+binding = "TECHNOLAB_KV"
+id = "9198769768864fe68cbebd294fd247bf"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "technolabs_db"
+database_id = "a34d1bc6-45fb-420d-bfe1-cac5cfb3e7da"
+
+# =============================================================================
+# Preview Environment (Pull Requests & feature branches -> *.technolabs-online.pages.dev)
+# =============================================================================
+[env.preview]
+[env.preview.vars]
+ENVIRONMENT = "preview"
+HOSPITAL_NAME = "Hayat Hospital Abha - مستشفى الحياة أبها"
+SYSTEM_VERSION = "TechnoLabs v3.5 Pro / v2.5 Pro (Preview)"
+ADMIN_OWNER = "Done by Jamal Asiri"
+ADMIN_OWNER_EMAIL = "alalkmy777@gmail.com"
+CUSTOM_DOMAIN = "technolabs.online"
+WWW_DOMAIN = "www.technolabs.online"
+PAGES_PROJECT_NAME = "technolabs-online"
+APP_URL = "https://technolabs-online.pages.dev"
+API_BASE_PATH = "/api"
+WHATSAPP_PROVIDER = "auto"
+WHATSAPP_TARGET_PHONE = "966505610803"
+WHATSAPP_NOTIFY_ON_SYNC = "false"
+
+[[env.preview.kv_namespaces]]
+binding = "TECHNOLAB_KV"
+id = "9198769768864fe68cbebd294fd247bf"
+
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "technolabs_db"
+database_id = "a34d1bc6-45fb-420d-bfe1-cac5cfb3e7da"

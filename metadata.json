@@ -1,0 +1,6 @@
+{
+  "name": "TechnoLabs — Lab PWA & Cloudflare Deployment",
+  "description": "TechnoLabs v3.5 Pro clinical laboratory PWA (Inventory <=1 alerts, Lot-to-Lot Verification, CLIA 2024 TEa, Quality KPIs & CAPA) integrated with GitHub OAuth, Cloudflare Pages, and technolabs.online.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

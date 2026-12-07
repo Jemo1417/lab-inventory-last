@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="royalBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#042663" />
+      <stop offset="55%" stop-color="#073d9c" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+    <linearGradient id="silverStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="50%" stop-color="#bae6fd" />
+      <stop offset="100%" stop-color="#e2e8f0" />
+    </linearGradient>
+    <linearGradient id="dnaGlow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#royalBg)" />
+  <rect x="14" y="14" width="484" height="484" rx="96" fill="none" stroke="#93c5fd" stroke-opacity="0.28" stroke-width="3" />
+  <text x="256" y="106" text-anchor="middle" font-family="Plus Jakarta Sans, Inter, Arial, sans-serif" font-weight="800" font-size="60" letter-spacing="-1" fill="url(#silverStroke)">TechnoLab</text>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M214 152h84M228 152v72l-74 148c-9 18 4 38 24 38h156c20 0 33-20 24-38l-74-148v-72" stroke="url(#silverStroke)" stroke-width="18" />
+    <path d="M180 374h152l-30-60H210z" fill="#38bdf8" fill-opacity="0.26" stroke="none" />
+    <path d="M188 370c32-44 104-68 136-136M324 370c-32-44-104-68-136-136" stroke="url(#dnaGlow)" stroke-width="12" />
+    <line x1="216" y1="336" x2="296" y2="336" stroke="#e0f2fe" stroke-width="7" />
+    <line x1="224" y1="302" x2="288" y2="302" stroke="#e0f2fe" stroke-width="7" />
+    <line x1="218" y1="268" x2="294" y2="268" stroke="#e0f2fe" stroke-width="7" />
+  </g>
+</svg>

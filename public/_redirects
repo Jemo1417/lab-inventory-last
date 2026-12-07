@@ -1,0 +1,7 @@
+# Cloudflare Pages Redirects for technolabs.online
+# Preserves all original TechnoLabs HTML modules and Pages Functions (/api/*)
+
+/technolabs /technolabs/index.html 200
+/technolabs/ /technolabs/index.html 200
+/lot /technolabs/lot_verification_app_v2.5.html 200
+/kpi /technolabs/lab_quality_kpi_system_v3.5.html 200

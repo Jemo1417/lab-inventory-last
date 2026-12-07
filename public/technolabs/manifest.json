@@ -1,0 +1,33 @@
+{
+  "id": "/technolabs/",
+  "name": "TechnoLab AI & v8.5 Pro — مستشفى الحياة أبها",
+  "short_name": "TechnoLab",
+  "description": "نظام إدارة المختبر الشامل والتحقق من التشغيلات وفق معايير CBAHI و CAP — Done by Jamal Asiri",
+  "start_url": "./index.html",
+  "scope": "/technolabs/",
+  "display": "standalone",
+  "background_color": "#042663",
+  "theme_color": "#073d9c",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

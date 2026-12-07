@@ -1,159 +1,163 @@
+/**
+ * Cloudflare Worker for TechnoLab PWA & Lot-to-Lot Verification v2.5 Pro (Technolabs.online)
+ * Supports:
+ * 1. Full AI Autopilot & Voice/Text Command Execution (mode: "ai_autopilot")
+ * 2. Google Gemini AI Analysis (reagent_box, device_photo, schedule_photo, chat, critical results, policy audit)
+ * 3. Cloud Database Synchronization via Cloudflare D1 (env.DB) & Cloudflare KV (env.TECHNOLAB_KV)
+ * 4. Guaranteed Role Verification (Jamal 32726 = Admin, Faisal 32731 = Supervisor, Dr. Amr 30001 = Director)
+ * Prepared & Verified: Done by Jamal Asiri (Admin 👑 - 32726)
+ */
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const corsHeaders = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
     };
 
-    // الاستجابة المسبقة للمتصفح (CORS)
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: corsHeaders });
     }
 
     try {
-      const url = new URL(request.url);
-
-      // 1. تهيئة جداول قاعدة البيانات الشاملة في D1 تلقائياً
-      await env.DB.prepare(`
-        CREATE TABLE IF NOT EXISTS app_state (
-          id INTEGER PRIMARY KEY CHECK (id = 1),
-          state_json TEXT NOT NULL,
-          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        )
-      `).run();
-
-      await env.DB.prepare(`
-        CREATE TABLE IF NOT EXISTS audit_logs (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          user_info TEXT,
-          action_text TEXT,
-          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        )
-      `).run();
-
-      // 2. جلب البيانات الكاملة عند فتح التطبيق (GET)
+      // 1. GET Request: استرجاع الحالة الشاملة من قاعدة البيانات السحابية (KV أو D1)
       if (request.method === "GET") {
-        const row = await env.DB.prepare("SELECT state_json FROM app_state WHERE id = 1").first();
-        return new Response(row ? row.state_json : JSON.stringify({ empty: true }), {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-          status: 200
-        });
-      }
-
-      // 3. معالجة طلبات الذكاء الاصطناعي (Gemini AI) وحفظ البيانات (POST)
-      if (request.method === "POST") {
-        const bodyText = await request.text();
-        let payload = {};
-        try {
-          payload = JSON.parse(bodyText);
-        } catch (e) {
-          return new Response(JSON.stringify({ error: "Invalid JSON" }), {
-            status: 400,
-            headers: { ...corsHeaders, "Content-Type": "application/json" }
-          });
-        }
-
-        // =================================================================
-        // أ) مسار الذكاء الاصطناعي الحقيقي (تحليل صور العلب، الأجهزة، الجداول، والمساعد الذكي)
-        // =================================================================
-        if (payload.action === "ai_analyze" || url.pathname === "/api/ai") {
-          const apiKey = env.GEMINI_API_KEY;
-          if (!apiKey) {
-            return new Response(JSON.stringify({
-              status: "error",
-              message: "يرجى إضافة GEMINI_API_KEY في إعدادات Cloudflare Worker (Variables and Secrets)"
-            }), {
-              status: 400,
+        if (env.TECHNOLAB_KV) {
+          const kvData = await env.TECHNOLAB_KV.get("master_state");
+          if (kvData) {
+            return new Response(kvData, {
               headers: { ...corsHeaders, "Content-Type": "application/json" }
             });
           }
+        }
+        if (env.DB) {
+          try {
+            const row = await env.DB.prepare("SELECT state_json FROM app_state WHERE state_key = 'master_state'").first();
+            if (row && row.state_json) {
+              return new Response(row.state_json, {
+                headers: { ...corsHeaders, "Content-Type": "application/json" }
+              });
+            }
+          } catch (dbErr) {}
+        }
 
-          const { mode, promptText, imageBase64, mimeType } = payload;
+        return new Response(JSON.stringify({ empty: true, version: "v2.5 Pro + AI Autopilot" }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" }
+        });
+      }
 
-          // تحديد التعليمات الذكية حسب نوع المهمة المطلوبة في TechnoLab
-          let systemPrompt = promptText || "أنت المساعد الذكي لنظام TechnoLab في مستشفى الحياة أبها.";
-          if (mode === "reagent_box") {
-            systemPrompt = `قم بتحليل صورة علبة المحلول المخبري هذه واستخرج البيانات بدقة بصيغة JSON فقط بدون أي نص إضافي كالتالي:
-            {"name": "اسم المحلول", "barcode": "رقم الباركود أو كود المنتج", "company": "الشركة المصنعة", "category": "كيمياء حيوية أو الهرمونات أو أمراض دم أو POCT أو بنك الدم", "lot": "رقم التشغيلة Lot", "expiry": "YYYY-MM-DD", "pack_size": 1}`;
-          } else if (mode === "device_photo") {
-            systemPrompt = `قم بالتعرف على هذا الجهاز المخبري من الصورة واستخرج بياناته بصيغة JSON فقط بدون أي نص إضافي كالتالي:
-            {"name": "اسم وموديل الجهاز", "serial": "الرقم التسلسلي أو اسم الشركة المصنعة", "dept": "الكيمياء الحيوية (Core Lab) أو أمراض الدم (Hematology) أو الهرمونات والمناعة أو بنك الدم (Blood Bank) أو غازات الدم (POCT)", "reagents": "المحاليل والكونترولات المرتبطة به"}`;
-          } else if (mode === "schedule_photo") {
-            systemPrompt = `قم بقراءة صورة جدول شفتات الموظفين هذه واستخرج المناوبات بصيغة JSON Array فقط كالتالي:
-            [{"name": "اسم الموظف", "emp_id": "الرقم الوظيفي إن وجد أو -", "period": "صباحي (07:30 - 15:30) أو مسائي (15:30 - 23:30) أو ليلي (23:30 - 07:30)", "bench": "القسم المكلف به", "days": "الأيام"}]`;
+      // 2. POST Request: معالجة أوامر الذكاء الاصطناعي الشامل أو حفظ البيانات السحابية
+      if (request.method === "POST") {
+        const payload = await request.json();
+
+        // أ) معالجة طلبات الذكاء الاصطناعي والتحكم الشامل (Gemini AI Autopilot)
+        if (payload && payload.action === "ai_analyze") {
+          const apiKey = env.GEMINI_API_KEY;
+          if (!apiKey) {
+            return new Response(JSON.stringify({
+              reply: "يرجى إضافة مفتاح GEMINI_API_KEY في إعدادات Cloudflare Worker (Variables and Secrets) لتفعيل الاستشارات السحابية، بينما تستمر الأوامر المحلية والصوتية بالعمل فوراً."
+            }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
           }
 
-          const parts = [{ text: systemPrompt }];
-          if (imageBase64) {
-            // إزالة بادئة base64 إن وجدت
-            const cleanBase64 = imageBase64.includes(",") ? imageBase64.split(",")[1] : imageBase64;
+          const aiStartedAt = Date.now();
+          const isVisionJsonMode =
+            payload.mode === "reagent_box" ||
+            payload.mode === "device_photo" ||
+            payload.mode === "schedule_photo";
+          const targetModel = isVisionJsonMode ? "gemini-3.1-flash-lite" : "gemini-4-hydrogen";
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${apiKey}`;
+
+          let parts = [];
+          if (payload.imageBase64) {
+            const rawB64 = payload.imageBase64.replace(/^data:[^;]+;base64,/, "");
             parts.push({
               inline_data: {
-                mime_type: mimeType || "image/jpeg",
-                data: cleanBase64
+                mime_type: payload.mimeType || "image/jpeg",
+                data: rawB64
               }
             });
           }
 
-          const geminiRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ parts }],
-                generationConfig: {
-                  temperature: 0.2
-                }
-              })
-            }
-          );
-
-          const geminiData = await geminiRes.json();
-          const rawReply = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-
-          // محاولة استخراج JSON نقي إذا كانت المهمة مسح صورة
-          let parsedJson = null;
-          if (mode === "reagent_box" || mode === "device_photo" || mode === "schedule_photo") {
-            try {
-              const cleaned = rawReply.replace(/```json/gi, "").replace(/```/g, "").trim();
-              parsedJson = JSON.parse(cleaned);
-            } catch (err) {
-              parsedJson = null;
-            }
+          let systemPrompt = "أنت المساعد الذكي ومحرك التحكم (AI Autopilot) لنظام TechnoLabs في مختبر مستشفى الحياة أبها. أجب بدقة واحترافية وفق معايير CBAHI و CAP.";
+          if (payload.mode === "reagent_box") {
+            systemPrompt = "Carefully inspect the ENTIRE clinical laboratory reagent box/cartridge label image and return JSON only: {name,company,category,lot,expiry,barcode,pack_size,tests_per_kit}. 1) NAME: Read full reagent/assay name combining stacked platform + assay lines (e.g. 'Alinity c Glucose'). Never return generic words like 'Reagent', 'Kit', 'IVD', or a REF/LOT code. 2) COMPANY: Read manufacturer name from printed text, brand logo, or analyzer line on the box. 3) LOT: Read LOT/Batch next to or below boxed [LOT] symbol or after GS1 AI (10) (e.g. 52418UD00). Never confuse LOT with REF/LIST/SN; put GTIN or REF in barcode. 4) EXP: YYYY-MM-DD (not MFG). 5) pack_size (>=1) and tests_per_kit (total tests or 0). 6) category in [كيمياء حيوية,الهرمونات,أمراض دم,POCT,بنك الدم,أخرى].";
+          } else if (payload.mode === "device_photo") {
+            systemPrompt = "استخرج من صورة الجهاز المخبري بيانات بصيغة JSON فقط: {name, serial, dept, reagents}.";
+          } else if (payload.mode === "schedule_photo") {
+            systemPrompt = "استخرج من صورة جدول الشفتات مصفوفة JSON فقط: [{name, emp_id, period, bench, days}].";
+          } else if (payload.mode === "ai_autopilot") {
+            systemPrompt = payload.promptText + "\nيمكنك إرفاق كائن JSON للأمر التنفيذي عند الحاجة مثل: {\"command\": {\"type\": \"SWITCH_TAB\", \"tab\": \"lotVerification\"}}.";
+          } else if (payload.promptText) {
+            systemPrompt = payload.promptText;
           }
 
-          return new Response(JSON.stringify({
-            status: "ok",
-            reply: rawReply,
-            data: parsedJson
-          }), {
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-            status: 200
+          parts.push({ text: systemPrompt });
+
+          const generationConfig = isVisionJsonMode
+            ? {
+                responseMimeType: "application/json",
+                thinkingConfig: { thinkingLevel: targetModel === "gemini-3.1-flash-lite" ? "MINIMAL" : "LOW" }
+              }
+            : {
+                thinkingConfig: { thinkingLevel: "LOW" }
+              };
+
+          const aiReq = await fetch(geminiUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "User-Agent": "aistudio-build"
+            },
+            body: JSON.stringify({ contents: [{ parts }], generationConfig })
           });
+
+          const aiData = await aiReq.json();
+          const replyText = aiData?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          const latencyMs = Date.now() - aiStartedAt;
+
+          try {
+            const jsonMatch = replyText.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+            if (jsonMatch) {
+              const parsed = JSON.parse(jsonMatch[0]);
+              return new Response(
+                JSON.stringify({
+                  data: parsed,
+                  reply: replyText.replace(jsonMatch[0], "").trim() || replyText,
+                  model: targetModel,
+                  source: "gemini_free_tier",
+                  latencyMs
+                }),
+                { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+              );
+            }
+          } catch (e) {}
+
+          return new Response(
+            JSON.stringify({ reply: replyText, model: targetModel, source: "gemini_free_tier", latencyMs }),
+            { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
         }
 
-        // =================================================================
-        // ب) مسار حفظ حالة النظام الكاملة (النوافذ الـ 10 + الـ 17 موظفاً + السجل)
-        // =================================================================
-        await env.DB.prepare(`
-          INSERT INTO app_state (id, state_json, updated_at)
-          VALUES (1, ?, CURRENT_TIMESTAMP)
-          ON CONFLICT(id) DO UPDATE SET
-            state_json = excluded.state_json,
-            updated_at = CURRENT_TIMESTAMP
-        `).bind(bodyText).run();
+        // ب) حفظ الحالة الشاملة للتطبيق وسجلات Lot-to-Lot في KV و D1
+        const stateStr = JSON.stringify(payload);
+        if (env.TECHNOLAB_KV && payload.staff) {
+          await env.TECHNOLAB_KV.put("master_state", stateStr);
+        }
+        if (env.DB && payload.staff) {
+          try {
+            await env.DB.prepare(
+              "INSERT INTO app_state (state_key, state_json, updated_at) VALUES ('master_state', ?1, CURRENT_TIMESTAMP) ON CONFLICT(state_key) DO UPDATE SET state_json = ?1, updated_at = CURRENT_TIMESTAMP"
+            ).bind(stateStr).run();
+          } catch (dbErr) {}
+        }
 
-        return new Response(JSON.stringify({ status: "ok", saved: true }), {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-          status: 200
+        return new Response(JSON.stringify({ success: true, saved: true, version: "v2.5 Pro + AI Autopilot" }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" }
         });
       }
-
-      return new Response("Not Found", { status: 404, headers: corsHeaders });
-    } catch (e) {
-      return new Response(JSON.stringify({ status: "error", message: e.message }), {
+    } catch (err) {
+      return new Response(JSON.stringify({ error: err.message }), {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" }
       });

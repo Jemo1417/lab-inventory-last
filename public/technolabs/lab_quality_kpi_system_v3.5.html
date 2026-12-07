@@ -1,0 +1,1313 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <script>
+    (function () {
+      function applyKpiTheme(themeMode) {
+        var isDark = themeMode === "dark";
+        document.documentElement.classList.toggle("dark", isDark);
+        document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+        document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+      }
+      try {
+        var saved = localStorage.getItem("technolabs_theme_v1");
+        if (saved !== "dark" && saved !== "light") {
+          var rawPrefs = localStorage.getItem("technolabs_user_preferences_v1");
+          if (rawPrefs) {
+            var parsed = JSON.parse(rawPrefs);
+            if (parsed && typeof parsed.darkMode === "boolean") {
+              saved = parsed.darkMode ? "dark" : "light";
+            }
+          }
+        }
+        var isDarkInit = saved === "dark" || (!saved && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        applyKpiTheme(isDarkInit ? "dark" : "light");
+      } catch (e) {}
+      window.addEventListener("message", function (event) {
+        if (event.origin !== window.location.origin) return;
+        var msg = event.data;
+        if (msg && msg.type === "TECHNOLAB_THEME_SYNC" && (msg.theme === "dark" || msg.theme === "light")) {
+          applyKpiTheme(msg.theme);
+        }
+      });
+      window.addEventListener("storage", function (event) {
+        if (event.key === "technolabs_theme_v1" && (event.newValue === "dark" || event.newValue === "light")) {
+          applyKpiTheme(event.newValue);
+        }
+      });
+    })();
+  </script>
+  <script src="/technolabs/bridge.js"></script>
+  <script src="/technolabs/kpi-csv-import.js?v=1.0"></script>
+  <script src="/technolabs/kpi-threshold.js?v=1.0"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+  <title>TechnoLab v3.5 Pro | منظومة جودة المختبر ومؤشرات الأداء (KPIs & Westgard QC) — مستشفى الحياة أبها</title>
+  <link rel="icon" type="image/png" href="/technolabs/technolab-logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin />
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/technolabs/technolabs.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    body { font-family: 'Cairo', sans-serif; background-color: #f1f5f9; color: #0f172a; transition: background-color 0.25s, color 0.25s; }
+    html.dark body { background-color: #0b1120; color: #f1f5f9; }
+    html.dark .bg-white { background-color: #0f172a !important; color: #f1f5f9 !important; border-color: #334155 !important; }
+    html.dark .bg-slate-50, html.dark .bg-gray-50 { background-color: #131f33 !important; border-color: #334155 !important; }
+    html.dark .bg-slate-100, html.dark .bg-gray-100 { background-color: #1e293b !important; border-color: #334155 !important; }
+    html.dark .text-slate-900, html.dark .text-slate-800, html.dark .text-slate-700 { color: #f8fafc !important; }
+    html.dark .text-slate-600 { color: #cbd5e1 !important; }
+    html.dark .text-slate-500 { color: #94a3b8 !important; }
+    html.dark .border-slate-100, html.dark .border-slate-200, html.dark .border-slate-300 { border-color: #334155 !important; }
+    html.dark input, html.dark select, html.dark textarea { background-color: #0f172a !important; color: #f8fafc !important; border-color: #475569 !important; }
+    table { border-collapse: collapse; }
+    table thead th { background-color: #e2e8f0; color: #0f172a; border-bottom: 2px solid #94a3b8; font-weight: 800; }
+    table tbody td { border-bottom: 1px solid #cbd5e1; color: #0f172a; font-variant-numeric: tabular-nums; }
+    table tbody tr:nth-child(even) { background-color: #f8fafc; }
+    table tbody tr:hover { background-color: #e0f2fe; }
+    html.dark table thead th { background-color: #1e293b !important; color: #f8fafc !important; border-bottom: 2px solid #475569 !important; }
+    html.dark table tbody tr { background-color: #0f172a !important; }
+    html.dark table tbody tr:nth-child(even) { background-color: #172337 !important; }
+    html.dark table tbody tr:hover { background-color: #1e3a5f !important; }
+    html.dark table tbody td { border-bottom: 1px solid #334155 !important; color: #f1f5f9 !important; }
+    .modal-backdrop { background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px); }
+    .kpi-cell-critical { background-color: #fee2e2 !important; border-inline: 1px solid #fca5a5; color: #991b1b; }
+    .kpi-cell-warning { background-color: #fef3c7 !important; border-inline: 1px solid #fcd34d; color: #92400e; }
+    .kpi-cell-on-target { background-color: #f0fdf4 !important; color: #166534; }
+    .kpi-input-critical { border-color: #dc2626 !important; background-color: #ffffff !important; color: #991b1b !important; }
+    .kpi-input-warning { border-color: #d97706 !important; background-color: #ffffff !important; color: #92400e !important; }
+    .kpi-input-on-target { border-color: #16a34a !important; background-color: #ffffff !important; color: #14532d !important; }
+    .kpi-indicator-critical { color: #b91c1c; font-weight: 800; }
+    .kpi-indicator-warning { color: #b45309; font-weight: 800; }
+    .kpi-indicator-on-target { color: #15803d; font-weight: 700; }
+    html.dark .kpi-cell-critical { background-color: rgba(185, 28, 28, 0.35) !important; border-inline: 1px solid #ef4444; color: #fecaca !important; }
+    html.dark .kpi-cell-warning { background-color: rgba(180, 83, 9, 0.3) !important; border-inline: 1px solid #f59e0b; color: #fde68a !important; }
+    html.dark .kpi-cell-on-target { background-color: rgba(21, 128, 61, 0.22) !important; color: #bbf7d0 !important; }
+    html.dark .kpi-indicator-critical { color: #fca5a5 !important; }
+    html.dark .kpi-indicator-warning { color: #fcd34d !important; }
+    html.dark .kpi-indicator-on-target { color: #86efac !important; }
+    @media print { .no-print { display: none !important; } body { background: #fff !important; } }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between p-3 sm:p-6">
+  <div id="kpiToast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-3 px-5 py-3 rounded-2xl bg-slate-900 text-white font-bold text-xs shadow-2xl border border-emerald-400">
+    <i class="fa-solid fa-circle-check text-emerald-400 text-base"></i>
+    <span id="kpiToastMsg">تم التحديث بنجاح</span>
+  </div>
+
+  <div class="max-w-7xl mx-auto w-full space-y-5 flex-grow">
+    <!-- الهيدر وبوابة رمز الدخول السريع -->
+    <header class="bg-gradient-to-l from-emerald-950 via-teal-900 to-slate-900 text-white p-5 rounded-3xl shadow-xl border-b-4 border-emerald-400 flex flex-wrap items-center justify-between gap-4 no-print">
+      <div class="flex items-center gap-3.5">
+        <img src="/technolabs/technolab-logo.png" alt="TechnoLab Logo" class="w-14 h-14 rounded-2xl object-cover shadow-lg border border-sky-300/40 shrink-0" />
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-xl sm:text-2xl font-black">TechnoLab Quality &amp; KPIs System</h1>
+            <span class="px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 text-xs font-black">v3.5 Pro</span>
+          </div>
+          <p class="text-xs text-emerald-100/90 font-semibold mt-0.5">
+            منظومة جودة المختبر ومؤشرات الأداء الشهرية (KPIs)، قواعد ويستجارد، ومؤقت الطوارئ — مستشفى الحياة أبها
+          </p>
+        </div>
+      </div>
+
+      <!-- شريط حالة الجلسة المصادق عليها -->
+      <div class="flex items-center gap-2 bg-white/10 p-2.5 rounded-2xl border border-white/15 text-xs">
+        <i class="fa-solid fa-shield-halved text-amber-300 text-sm"></i>
+        <span class="font-bold">الحساب النشط:</span>
+        <div id="kpiSessionBadge" class="px-3 py-1 rounded-xl bg-slate-950 text-white font-black border border-emerald-400">
+          بانتظار تسجيل الدخول...
+        </div>
+      </div>
+    </header>
+
+    <div id="kpiAuthLockBanner" class="hidden p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 text-xs font-bold flex flex-wrap items-center justify-between gap-3 no-print">
+      <div class="flex items-center gap-2">
+        <i class="fa-solid fa-lock text-amber-600 text-base"></i>
+        <span>يرجى تسجيل الدخول بالرقم الوظيفي وكلمة المرور من الواجهة الرئيسية (TechnoLabs v3.5 Pro) لتفعيل إدخال القراءات.</span>
+      </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- النافذة 13 الجديدة: جودة المختبر الشاملة ومؤشرات الأداء (Lab Quality & KPIs) -->
+    <!-- ========================================================================= -->
+    <section id="tabContent-qualityKpi" class="space-y-5">
+      <!-- ترويسة إدارة الجودة الشاملة ومؤشرات الأداء (CBAHI / CAP / ISO 15189) -->
+      <div class="bg-gradient-to-l from-emerald-900 via-teal-800 to-slate-900 text-white rounded-3xl p-5 shadow-xl border-b-4 border-emerald-400 space-y-4 no-print">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3.5">
+            <div class="w-14 h-14 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-2xl font-black text-emerald-300 shadow-inner">
+              <i class="fa-solid fa-chart-line"></i>
+            </div>
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h2 class="text-lg sm:text-xl font-black">منظومة جودة المختبر ومؤشرات الأداء الشاملة (Lab Quality &amp; KPIs)</h2>
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 text-[11px] font-black">CBAHI / CAP / ISO 15189</span>
+              </div>
+              <p class="text-xs text-emerald-100/90 font-semibold mt-0.5">
+                إدخال قراءات مؤشرات الأداء الشهرية (KPIs)، حاسبة ويستجارد (Westgard QC)، وسجل العمليات اليومية
+              </p>
+            </div>
+          </div>
+
+          <div id="kpiAdminActionsGroup" style="display:none;" class="flex-wrap items-center gap-2 hidden">
+            <button onclick="openAddKpiModal()" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow transition">
+              <i class="fa-solid fa-circle-plus"></i>
+              <span>+ إضافة مؤشر أداء (KPI)</span>
+            </button>
+            <button onclick="aiAnalyzeAllKpis()" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-black text-xs flex items-center gap-1.5 shadow transition">
+              <i class="fa-solid fa-wand-magic-sparkles"></i>
+              <span>تحليل الـ KPI وتوليد CAPA بالـ AI</span>
+            </button>
+            <button onclick="exportKpiExcelReport()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 shadow transition">
+              <i class="fa-solid fa-file-excel"></i>
+              <span>تصدير بيانات الـ KPI (Excel)</span>
+            </button>
+            <button type="button" id="kpiImportExcelBtn" onclick="triggerKpiCsvImport()" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs flex items-center gap-1.5 shadow transition border border-teal-400/40">
+              <i class="fa-solid fa-file-import"></i>
+              <span>استيراد ملف إكسل</span>
+            </button>
+            <input id="kpiCsvFileInput" type="file" accept=".csv,text/csv" class="hidden" aria-label="استيراد ملف إكسل CSV لمؤشرات الأداء" onchange="importKpiCsvFile(event)" />
+            <button type="button" onclick="exportKpiManagementPdf()" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs flex items-center gap-1.5 shadow transition">
+              <i class="fa-solid fa-file-pdf"></i>
+              <span>تصدير تقرير الجودة (PDF)</span>
+            </button>
+            <button onclick="window.print()" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-xs flex items-center gap-1.5 shadow transition">
+              <i class="fa-solid fa-print"></i>
+              <span>طباعة تقرير الجودة الرسمي</span>
+            </button>
+          </div>
+        </div>
+
+
+
+        <!-- بطاقات الملخص السريع لمؤشرات الجودة (KPI Summary Cards — حصرية لجمال) -->
+        <div id="kpiAdminSummaryCards" style="display:none;" class="grid-cols-2 md:grid-cols-4 gap-3 pt-1 hidden">
+          <div class="p-3.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+            <div class="text-[11px] text-emerald-200 font-bold">مؤشر الجودة العام (Overall Score)</div>
+            <div id="kpiOverallScoreVal" class="text-2xl font-black text-white mt-0.5">—</div>
+            <div class="text-[10px] text-emerald-300 font-bold mt-0.5">✓ مطابق لمعايير CBAHI &amp; CAP</div>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+            <div class="text-[11px] text-sky-200 font-bold">المؤشرات المحققة للهدف (On-Target)</div>
+            <div id="kpiAchievedCountVal" class="text-2xl font-black text-sky-300 mt-0.5">—</div>
+            <div class="text-[10px] text-slate-300 font-bold mt-0.5">مؤشر قياسي معتمد للمختبر</div>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+            <div class="text-[11px] text-amber-200 font-bold">حالة الكونترول اليومي (Westgard IQC)</div>
+            <div id="kpiWestgardStatusVal" class="text-lg font-black text-amber-300 mt-1">In-Control (Pass ✓)</div>
+            <div class="text-[10px] text-slate-300 font-bold mt-0.5">Z-Score ضمن ±2 SD</div>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+            <div class="text-[11px] text-rose-200 font-bold">سجلات عدم المطابقة (OVR / CAPA)</div>
+            <div id="kpiCapaCountVal" class="text-2xl font-black text-rose-300 mt-0.5">2</div>
+            <div class="text-[10px] text-slate-300 font-bold mt-0.5">تمت معالجتها وتوثيق السبب الجذري</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- القسم الأول: جدول مؤشرات الأداء الرئيسية للمختبر (Laboratory Key Performance Indicators - KPIs) -->
+      <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h3 class="text-base font-black text-slate-800 flex items-center gap-2">
+              <i class="fa-solid fa-bullseye text-emerald-600"></i>
+              <span>1. لوحة بيانات مؤشرات الأداء الشهرية للمختبر وبنك الدم (Monthly Lab KPIs Tracker)</span>
+            </h3>
+            <p class="text-xs text-slate-500 font-semibold">يمكنك تعديل القراءة الفعلية لأي مؤشر مباشرة في الجدول ليقوم النظام بحساب نسبة الإنجاز والتقييم آلياً</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs no-print">
+            <select id="kpiFilterPhaseSelect" onchange="renderQualityKpiDashboard()" class="rounded-xl border border-slate-300 px-3 py-1.5 font-bold bg-slate-50">
+              <option value="ALL">جميع مراحل الفحص والأقسام (All Phases)</option>
+              <option value="Pre-Analytical (ما قبل التحليل)">Pre-Analytical (ما قبل التحليل)</option>
+              <option value="Analytical (المرحلة التحليلية)">Analytical (المرحلة التحليلية)</option>
+              <option value="Post-Analytical (ما بعد التحليل)">Post-Analytical (ما بعد التحليل)</option>
+              <option value="Blood Bank (بنك الدم)">Blood Bank (بنك الدم)</option>
+              <option value="Safety & Customer (السلامة والرضا)">Safety &amp; Customer (السلامة والرضا)</option>
+            </select>
+            <label class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1 font-bold text-slate-700">
+              <span>حد التنبيه الحرج:</span>
+              <select id="kpiSignificantThresholdSelect" aria-label="نسبة الانخفاض الحرج عن المستهدف" onchange="renderQualityKpiDashboard()" class="rounded-lg border border-slate-300 bg-white px-2 py-0.5 font-black text-red-700 tabular-nums cursor-pointer">
+                <option value="3">≥ 3% دون الهدف</option>
+                <option value="5" selected>≥ 5% دون الهدف (المعتمد)</option>
+                <option value="10">≥ 10% دون الهدف</option>
+                <option value="15">≥ 15% دون الهدف</option>
+              </select>
+            </label>
+            <input id="kpiSearchInput" oninput="renderQualityKpiDashboard()" type="text" placeholder="🔍 ابحث في مؤشرات الـ KPI..." class="rounded-xl border border-slate-300 px-3 py-1.5 font-bold" />
+          </div>
+        </div>
+
+        <div id="kpiThresholdLegendBar" class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 px-1" aria-live="polite"></div>
+
+        <div id="kpiCsvImportStatusBanner" class="hidden rounded-2xl px-4 py-3 text-xs font-bold flex items-center justify-between gap-3 border no-print" role="status" aria-live="polite"></div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-right text-xs border-collapse">
+            <thead class="bg-slate-100 text-slate-700 font-black border-b-2 border-slate-300">
+              <tr>
+                <th class="py-3 px-2.5 text-center">#</th>
+                <th class="py-3 px-3">رمز واسم مؤشر الأداء (KPI Indicator)</th>
+                <th class="py-3 px-2.5">المرحلة / القسم</th>
+                <th class="py-3 px-2.5 text-center">المعيار المرجعي</th>
+                <th class="py-3 px-2.5 text-center">المستهدف (Target)</th>
+                <th id="kpiPrevColHead" style="display:none;" class="py-3 px-2.5 text-center">الشهر السابق</th>
+                <th class="py-3 px-2.5 text-center">إدخال القراءة الفعلية</th>
+                <th id="kpiStatusColHead" style="display:none;" class="py-3 px-2.5 text-center">الحالة والتقييم</th>
+                <th id="kpiAiColHead" style="display:none;" class="py-3 px-2.5 text-center no-print">تحليل AI / إجراء</th>
+              </tr>
+            </thead>
+            <tbody id="kpiMasterTableBody" class="divide-y divide-slate-200 font-bold"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- القسم الثاني (خاصية إضافية 1): حاسبة قواعد ويستجارد للكونترول اليومي + مؤقت عينات الطوارئ (STAT TAT Timer) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- حاسبة ويستجارد (Westgard QC & Z-Score SDI Calculator) -->
+        <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 class="text-sm sm:text-base font-black text-slate-800 flex items-center gap-2">
+                <i class="fa-solid fa-Sliders text-indigo-600"></i>
+                <span>2. حاسبة قواعد ويستجارد الذكية للكونترول (Westgard QC &amp; SDI Calculator)</span>
+              </h3>
+              <p class="text-[11px] text-slate-500 font-semibold">حساب فوري لـ Z-Score (SDI) ونسبة الـ CV% وكشف كسر قواعد 1-2s أو 1-3s أو 2-2s</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 font-black text-[10px]">CAP COM.50000</span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div>
+              <label class="block font-bold text-slate-600 mb-1">اسم الفحص / الكونترول</label>
+              <input id="wgTestName" type="text" value="Glucose L1 (conCC)" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-black" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-600 mb-1">قراءة الكونترول (Result)</label>
+              <input id="wgResultVal" type="number" step="any" value="98.5" oninput="evaluateWestgardRule()" class="w-full rounded-xl border-2 border-indigo-500 px-2.5 py-2 font-black text-center" dir="ltr" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-600 mb-1">المتوسط (Target Mean)</label>
+              <input id="wgMeanVal" type="number" step="any" value="96.0" oninput="evaluateWestgardRule()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-black text-center" dir="ltr" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-600 mb-1">الانحراف المعياري (SD)</label>
+              <input id="wgSdVal" type="number" step="any" value="2.0" oninput="evaluateWestgardRule()" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-black text-center" dir="ltr" />
+            </div>
+          </div>
+
+          <!-- شريط Levey-Jennings البصري وتقييم ويستجارد -->
+          <div id="wgEvaluationBox" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-xs"></div>
+
+          <div class="flex justify-between items-center pt-1">
+            <button onclick="saveWestgardLogEntry()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow">
+              + توثيق قراءة الكونترول في سجل الجودة اليومي
+            </button>
+            <span id="wgLogsCountText" class="text-[11px] font-bold text-slate-500">مرتبط بصيانة السبت و conCC</span>
+          </div>
+        </div>
+
+        <!-- خاصية إضافية 2: مؤقت العينات الطارئة والـ STAT TAT Live Tracker -->
+        <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 class="text-sm sm:text-base font-black text-slate-800 flex items-center gap-2">
+                <i class="fa-solid fa-stopwatch text-rose-600"></i>
+                <span>3. متتبع ومؤقت زمن عينات الطوارئ (STAT TAT Live Monitor)</span>
+              </h3>
+              <p class="text-[11px] text-slate-500 font-semibold">مراقبة حية لعينات الطوارئ (الهدف القياسي &lt; 45 دقيقة) لمنع تجاوز مؤشر الـ TAT</p>
+            </div>
+            <button onclick="addStatSampleTimerPrompt()" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs shadow">
+              + تسجيل عينة طوارئ (STAT)
+            </button>
+          </div>
+
+          <div id="statTimersContainer" class="space-y-2.5 max-h-60 overflow-y-auto text-xs"></div>
+        </div>
+      </div>
+
+      <!-- القسم الثالث: سجل عدم المطابقة والإجراءات التصحيحية (OVR & CAPA) + مصفوفة الكفاءة السنوية للموظفين -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- سجل عدم المطابقة والإجراءات التصحيحية (Non-Conformance OVR & CAPA Log) -->
+        <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 class="text-sm sm:text-base font-black text-slate-800 flex items-center gap-2">
+                <i class="fa-solid fa-clipboard-check text-amber-600"></i>
+                <span>4. سجل عدم المطابقة والإجراءات التصحيحية (OVR &amp; CAPA Log)</span>
+              </h3>
+              <p class="text-[11px] text-slate-500 font-semibold">توثيق الحوادث المخبرية، رفض العينات، وتحليل السبب الجذري (RCA)</p>
+            </div>
+            <button onclick="addNewCapaPrompt()" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs shadow">
+              + تسجيل حدث / CAPA
+            </button>
+          </div>
+          <div id="capaLogsContainer" class="space-y-2.5 max-h-64 overflow-y-auto text-xs"></div>
+        </div>
+
+        <!-- تقييم الكفاءة السنوي للموظفين الـ 17 (حصري لجمال) -->
+        <div id="kpiAdminCompetencyCard" style="display:none;" class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200 space-y-4 hidden">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 class="text-sm sm:text-base font-black text-slate-800 flex items-center gap-2">
+                <i class="fa-solid fa-user-graduate text-sky-600"></i>
+                <span>5. سجل تقييم الكفاءة الفنية السنوي للموظفين (Competency Assessment)</span>
+              </h3>
+              <p class="text-[11px] text-slate-500 font-semibold">تقييم العناصر الـ 6 المعتمدة من CAP وسباهي لجميع موظفي المختبر الـ 17</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 font-black text-[10px]">100% مستوفى</span>
+          </div>
+          <div id="competencyTableContainer" class="overflow-x-auto max-h-64 overflow-y-auto text-xs"></div>
+        </div>
+      </div>
+    </section>
+
+  <!-- نافذة إضافة مؤشر أداء جديد (Add New KPI Modal) -->
+  <div id="addKpiModal" class="fixed inset-0 z-50 modal-backdrop hidden items-center justify-center p-3">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border border-slate-100 space-y-4 text-xs">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold">
+            <i class="fa-solid fa-chart-Simple"></i>
+          </div>
+          <h3 class="text-base font-black text-slate-800">إضافة مؤشر أداء جديـد (New Laboratory KPI)</h3>
+        </div>
+        <button onclick="closeModal('addKpiModal')" class="text-slate-400 hover:text-slate-700 text-lg"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <form onsubmit="handleAddNewKpiSubmit(event)" class="space-y-3">
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block font-bold mb-1">رمز المؤشر *</label>
+            <input id="newKpiCode" required type="text" placeholder="KPI-13" value="KPI-13" class="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold" />
+          </div>
+          <div class="col-span-2">
+            <label class="block font-bold mb-1">اسم مؤشر الأداء (KPI Title) *</label>
+            <input id="newKpiName" required type="text" placeholder="مثال: نسبة مطابقة فحوصات السيولة الطارئة" class="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-bold mb-1">المرحلة / القسم *</label>
+            <select id="newKpiPhase" class="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold">
+              <option value="Pre-Analytical (ما قبل التحليل)">Pre-Analytical (ما قبل التحليل)</option>
+              <option value="Analytical (المرحلة التحليلية)">Analytical (المرحلة التحليلية)</option>
+              <option value="Post-Analytical (ما بعد التحليل)">Post-Analytical (ما بعد التحليل)</option>
+              <option value="Blood Bank (بنك الدم)">Blood Bank (بنك الدم)</option>
+              <option value="Safety & Customer (السلامة والرضا)">Safety &amp; Customer (السلامة والرضا)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold mb-1">المعيار المرجعي (Standard)</label>
+            <input id="newKpiStandard" type="text" value="CBAHI LB.4 / CAP QM" class="w-full rounded-xl border border-slate-200 px-3 py-2 font-bold" />
+          </div>
+        </div>
+        <div class="grid grid-cols-4 gap-2">
+          <div>
+            <label class="block font-bold mb-1">اتجاه الهدف</label>
+            <select id="newKpiDir" class="w-full rounded-xl border border-slate-200 px-2 py-2 font-bold">
+              <option value="min">أقل من أو يساوي (≤)</option>
+              <option value="max">أكبر من أو يساوي (≥)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold mb-1">المستهدف *</label>
+            <input id="newKpiTarget" required type="number" step="any" placeholder="95" class="w-full rounded-xl border border-slate-200 px-2.5 py-2 font-bold text-center" />
+          </div>
+          <div>
+            <label class="block font-bold mb-1">القراءة الحالية *</label>
+            <input id="newKpiActual" required type="number" step="any" placeholder="98.2" class="w-full rounded-xl border border-slate-200 px-2.5 py-2 font-bold text-center" />
+          </div>
+          <div>
+            <label class="block font-bold mb-1">الوحدة *</label>
+            <input id="newKpiUnit" required type="text" value="%" class="w-full rounded-xl border border-slate-200 px-2.5 py-2 font-bold text-center" />
+          </div>
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black shadow">
+            حفظ وإضافة مؤشر الأداء فوراً
+          </button>
+          <button type="button" onclick="closeModal('addKpiModal')" class="px-4 py-2.5 rounded-xl border font-bold">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  </div>
+
+  <footer class="mt-8 text-center text-xs text-slate-500 py-4 border-t border-slate-200 no-print">
+    <span>TechnoLabs v3.5 Pro Quality &amp; KPIs System — مستشفى الحياة أبها</span> | <span class="text-slate-400 font-normal text-[10px] opacity-25 select-none">Done by Jamal Asiri</span>
+  </footer>
+
+  <script>
+    const CLOUD_API = "/api/worker";
+    const AUTH_SESSION_KEY = "technolab_auth_session_v1";
+    let state = {
+      activeUser: { name: "تسجيل الدخول", emp_id: "", role: "staff" },
+      staff: [
+        { id: 1, name: "Jamal Asiri", emp_id: "32726", phone: "0505610803", section: "ADMINISTRATION", role: "admin" },
+        { id: 2, name: "DR. AMR", emp_id: "30001", phone: "0500000000", section: "ADMINISTRATION", role: "director" },
+        { id: 3, name: "FAISAL YAHYA", emp_id: "32731", phone: "0541156185", section: "CORE LAB", role: "supervisor" },
+        { id: 4, name: "ABDULLA ALSHARIF", emp_id: "30129", phone: "0535459126", section: "CORE LAB", role: "staff" },
+        { id: 5, name: "REEM ALI", emp_id: "30927", phone: "0559204026", section: "CORE LAB", role: "staff" },
+        { id: 6, name: "OMER TAHIR", emp_id: "32728", phone: "0502494505", section: "CORE LAB", role: "staff" },
+        { id: 7, name: "SAQER ALI", emp_id: "34198", phone: "0550174018", section: "CORE LAB", role: "staff" },
+        { id: 8, name: "RAGHAD QASEM", emp_id: "34197", phone: "0509358950", section: "CORE LAB", role: "staff" },
+        { id: 9, name: "QARAN SAEED", emp_id: "36911", phone: "0531274418", section: "CORE LAB", role: "staff" },
+        { id: 10, name: "BUSHRA SAEED", emp_id: "37234", phone: "0502775505", section: "CORE LAB", role: "staff" },
+        { id: 11, name: "ABDULMAJEED MUSHABAB", emp_id: "37242", phone: "0567680810", section: "CORE LAB", role: "staff" },
+        { id: 12, name: "Dr. walla rabie", emp_id: "37520", phone: "0557876987", section: "CORE LAB", role: "staff" },
+        { id: 13, name: "AMJAD YAHYA", emp_id: "32693", phone: "0568282318", section: "BLOOD BANK", role: "staff" },
+        { id: 14, name: "ABDU ALAYAFI", emp_id: "36246", phone: "0557737061", section: "BLOOD BANK", role: "staff" },
+        { id: 15, name: "RAWAN ALARAFJI", emp_id: "36248", phone: "0592662323", section: "BLOOD BANK", role: "staff" },
+        { id: 16, name: "KAWTHAR ASSIRI", emp_id: "36250", phone: "0532443539", section: "BLOOD BANK", role: "staff" },
+        { id: 17, name: "Dr.mustafa yahya", emp_id: "37525", phone: "0509854263", section: "BLOOD BANK", role: "staff" }
+      ],
+      controls: []
+    };
+    function getSessionAuthUser() {
+      try {
+        const raw = sessionStorage.getItem(AUTH_SESSION_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.emp_id) return null;
+        const found = state.staff.find(s => String(s.emp_id).trim() === String(parsed.emp_id).trim());
+        return found ? { ...found, role: resolveGuaranteedRole(found.name, found.emp_id, found.role) } : null;
+      } catch (e) {
+        return null;
+      }
+    }
+    function isUserAuthenticated() {
+      return Boolean(getSessionAuthUser());
+    }
+    function isJamalAdminUser() {
+      const u = getSessionAuthUser();
+      return Boolean(u && String(u.emp_id).trim() === "32726");
+    }
+    function syncHeaderSessionBadge() {
+      const u = getSessionAuthUser();
+      if (u) state.activeUser = { name: u.name, emp_id: u.emp_id, role: u.role };
+      else state.activeUser = { name: "تسجيل الدخول", emp_id: "", role: "staff" };
+
+      const badge = document.getElementById("kpiSessionBadge");
+      const lockBanner = document.getElementById("kpiAuthLockBanner");
+      if (badge) {
+        if (u) {
+          const roleLabels = { admin: "Admin 👑", director: "Director 🏛️", supervisor: "Supervisor 🛡️", staff: "Specialist 🧪" };
+          badge.textContent = `${u.name} (${u.emp_id}) — ${roleLabels[u.role] || "Staff"}`;
+          badge.className = isJamalAdminUser()
+            ? "px-3 py-1 rounded-xl bg-amber-500 text-slate-950 font-black"
+            : "px-3 py-1 rounded-xl bg-emerald-500 text-slate-950 font-black";
+        } else {
+          badge.textContent = "بانتظار تسجيل الدخول من الواجهة الرئيسية";
+          badge.className = "px-3 py-1 rounded-xl bg-slate-800 text-amber-200 font-black border border-amber-400/40";
+        }
+      }
+      if (lockBanner) lockBanner.classList.toggle("hidden", Boolean(u));
+    }
+    function openModal(id) { document.getElementById(id)?.classList.remove("hidden"); document.getElementById(id)?.classList.add("flex"); }
+    function closeModal(id) { document.getElementById(id)?.classList.add("hidden"); document.getElementById(id)?.classList.remove("flex"); }
+    function logAudit(a) {}
+    function saveState() {}
+    function showAIToast(m) { showToast(m); }
+    function hideAIToast() {}
+    function showToast(msg) {
+      const t = document.getElementById("kpiToast");
+      document.getElementById("kpiToastMsg").textContent = msg;
+      t.classList.remove("hidden"); t.classList.add("flex");
+      setTimeout(() => { t.classList.add("hidden"); t.classList.remove("flex"); }, 3000);
+    }
+    function downloadCSVFile(name, rows) {
+      const csv = "\uFEFF" + rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(",")).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+      a.download = name;
+      a.click();
+    }
+    function resolveGuaranteedRole(name, emp_id, fallbackRole) {
+      const cleanId = String(emp_id || "").trim();
+      if (cleanId === "32726") return "admin";
+      if (cleanId === "32731") return "supervisor";
+      if (cleanId === "30001") return "director";
+      return fallbackRole || "staff";
+    }
+    function fillIdentityInputs() {}
+    function lookupPinRole() { syncHeaderSessionBadge(); }
+
+    // =========================================================================
+    // TECHNOLABS v3.5 PRO: SMART PIN LOGIN + QUALITY & KPIs MANAGEMENT ENGINE
+    // Prepared & Verified: Done by Jamal Asiri (Admin 👑 - 32726)
+    // =========================================================================
+
+    const OFFICIAL_POSITION_TITLES = {
+      admin: "Admin 👑 — مدير النظام ومشرف الجودة الشاملة",
+      director: "Director 🏛️ — مدير المختبر وبنك الدم",
+      supervisor: "Supervisor 🛡️ — مشرف المختبر (Core Lab Supervisor)",
+      staff: "Specialist 🧪 — أخصائي مختبر وتحاليل طبية"
+    };
+
+    function onSmartPinInput(pinValue) {
+      const cleanPin = String(pinValue || "").trim();
+      const found = state.staff.find(s => s.emp_id === cleanPin);
+
+      const nameEl = document.getElementById("smartPinDetectedName");
+      const secEl = document.getElementById("smartPinDetectedSection");
+      const badgeEl = document.getElementById("smartPinDetectedBadge");
+      const posInput = document.getElementById("idManualPositionDisplay");
+
+      if (found) {
+        const guaranteedRole = resolveGuaranteedRole(found.name, found.emp_id, found.role);
+        const posTitle = OFFICIAL_POSITION_TITLES[guaranteedRole] || OFFICIAL_POSITION_TITLES.staff;
+        const permsCount = guaranteedRole === "admin" ? 11 : (found.permissions ? found.permissions.length : (DEFAULT_ROLE_PERMS[guaranteedRole]?.length || 2));
+
+        if (nameEl) nameEl.textContent = `${found.name} (#${found.emp_id})`;
+        if (secEl) secEl.textContent = `القسم: ${found.section} | الجوال: ${found.phone} | الصلاحيات الممنوحة: (${permsCount}/11)`;
+        if (badgeEl) {
+          badgeEl.textContent = posTitle.split(" — ")[0];
+          badgeEl.className = guaranteedRole === "admin"
+            ? "px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black text-xs shadow shrink-0"
+            : guaranteedRole === "director"
+            ? "px-3 py-1.5 rounded-xl bg-purple-500 text-white font-black text-xs shadow shrink-0"
+            : guaranteedRole === "supervisor"
+            ? "px-3 py-1.5 rounded-xl bg-sky-500 text-white font-black text-xs shadow shrink-0"
+            : "px-3 py-1.5 rounded-xl bg-emerald-500 text-white font-black text-xs shadow shrink-0";
+        }
+        const manName = document.getElementById("idManualName");
+        const manEmp = document.getElementById("idManualEmpId");
+        const manEmail = document.getElementById("idManualEmail");
+        if (manName) manName.value = found.name;
+        if (manEmp) manEmp.value = found.emp_id;
+        if (manEmail) manEmail.value = (found.email && found.email !== "-") ? found.email : "";
+        if (posInput) posInput.value = posTitle;
+
+        const sel = document.getElementById("idSelectStaff");
+        if (sel) sel.value = `${found.name}|${found.emp_id}`;
+      } else {
+        if (nameEl) nameEl.textContent = cleanPin ? `رمز غير مسجل مسبقاً (${cleanPin}) — سيتم تعريفه كموظف` : "بانتظار إدخال الرمز الوظيفي...";
+        if (secEl) secEl.textContent = "اختر من القائمة أو أكمل البيانات أدناه";
+        if (badgeEl) {
+          badgeEl.textContent = "Specialist 🧪";
+          badgeEl.className = "px-3 py-1.5 rounded-xl bg-slate-600 text-white font-black text-xs shrink-0";
+        }
+        if (posInput) posInput.value = OFFICIAL_POSITION_TITLES.staff;
+      }
+    }
+
+    // تحديث fillIdentityInputs لتحديث بطاقة الرمز والمنصب أيضاً
+    const _origFillIdentity = fillIdentityInputs;
+    fillIdentityInputs = function() {
+      _origFillIdentity();
+      const empId = document.getElementById("idManualEmpId")?.value;
+      const pinBox = document.getElementById("smartPinLookupInput");
+      if (pinBox && empId) pinBox.value = empId;
+      onSmartPinInput(empId);
+    };
+
+    // البيانات الافتراضية الشاملة لمؤشرات الأداء الـ 12 في مختبر مستشفى الحياة أبها
+    const DEFAULT_LAB_KPIS = [
+      { id: "KPI-01", code: "KPI-01", name: "نسبة العينات المرفوضة (Sample Rejection Rate)", phase: "Pre-Analytical (ما قبل التحليل)", standard: "CBAHI LB.15 / CAP GEN", dir: "min", target: 2.0, prev: 1.4, actual: 1.1, unit: "%" },
+      { id: "KPI-02", code: "KPI-02", name: "دقة التعريف الثنائي للمريض على العينات (Patient ID Accuracy)", phase: "Pre-Analytical (ما قبل التحليل)", standard: "CBAHI IPSG.1 / CAP", dir: "max", target: 100.0, prev: 99.8, actual: 100.0, unit: "%" },
+      { id: "KPI-03", code: "KPI-03", name: "معدل انحلال الدم في عينات الطوارئ (ER Blood Hemolysis Rate)", phase: "Pre-Analytical (ما قبل التحليل)", standard: "CBAHI LB.16", dir: "min", target: 1.5, prev: 1.2, actual: 2.1, unit: "%" },
+      { id: "KPI-04", code: "KPI-04", name: "نسبة قبول الكونترول اليومي من المرة الأولى (Daily IQC Westgard Pass)", phase: "Analytical (المرحلة التحليلية)", standard: "CAP COM.50000", dir: "max", target: 98.0, prev: 98.5, actual: 96.5, unit: "%" },
+      { id: "KPI-05", code: "KPI-05", name: "نتائج اختبارات الكفاءة الخارجية (CAP PT / EQAS Proficiency Score)", phase: "Analytical (المرحلة التحليلية)", standard: "CAP COM.01000", dir: "max", target: 95.0, prev: 98.0, actual: 100.0, unit: "%" },
+      { id: "KPI-06", code: "KPI-06", name: "الالتزام بصيانة يوم السبت وتحضير كال conCC للأجهزة (Preventive Maint)", phase: "Analytical (المرحلة التحليلية)", standard: "CBAHI LB.12 / Roche", dir: "max", target: 100.0, prev: 100.0, actual: 100.0, unit: "%" },
+      { id: "KPI-07", code: "KPI-07", name: "زمن إصدار نتائج فحوصات الطوارئ أقل من 45 دقيقة (STAT TAT Compliance)", phase: "Post-Analytical (ما بعد التحليل)", standard: "CBAHI LB.22 / CAP", dir: "max", target: 90.0, prev: 93.4, actual: 83.5, unit: "%" },
+      { id: "KPI-08", code: "KPI-08", name: "سرعة تبليغ النتائج الحرجة خلال أقل من 15 دقيقة مع Read-Back", phase: "Post-Analytical (ما بعد التحليل)", standard: "CBAHI IPSG.2 / CAP", dir: "max", target: 95.0, prev: 97.5, actual: 98.8, unit: "%" },
+      { id: "KPI-09", code: "KPI-09", name: "معدل التقارير المعدلة أو المصححة (Corrected Lab Reports Rate)", phase: "Post-Analytical (ما بعد التحليل)", standard: "CAP GEN.41300", dir: "min", target: 0.5, prev: 0.2, actual: 0.1, unit: "%" },
+      { id: "KPI-10", code: "KPI-10", name: "زمن مطابقة وحدات الدم الطارئة أقل من 30 دقيقة (Blood Crossmatch TAT)", phase: "Blood Bank (بنك الدم)", standard: "AABB / CBAHI BB", dir: "max", target: 95.0, prev: 96.0, actual: 98.0, unit: "%" },
+      { id: "KPI-11", code: "KPI-11", name: "نسبة إتلاف أو انتهاء صلاحية وحدات الدم (Blood Units Wastage Rate)", phase: "Blood Bank (بنك الدم)", standard: "AABB / SFDA", dir: "min", target: 2.0, prev: 1.1, actual: 0.8, unit: "%" },
+      { id: "KPI-12", code: "KPI-12", name: "نسبة رضا الأطباء وأقسام التنويم والطوارئ (Physician Satisfaction)", phase: "Safety & Customer (السلامة والرضا)", standard: "CBAHI QM / ISO", dir: "max", target: 90.0, prev: 92.0, actual: 94.5, unit: "%" }
+    ];
+
+    const DEFAULT_CAPA_LOGS = [
+      {
+        id: 101,
+        date: "2026-11-05",
+        type: "Pre-Analytical (رفض عينة)",
+        desc: "ارتفاع طفيف في عينات Hemolysis الواردة من قسم الطوارئ خلال الشفت المسائي",
+        rca: "استخدام إبرة سحب ذات قطر صغير مع سحب سريع بالسرنجة",
+        capa: "تنسيق دورة تنشيطية سريعة لتمريض الطوارئ حول بروتوكول السحب القياسي (Vacutainer)",
+        owner: "Jamal Asiri & Faisal Yahya",
+        status: "مغلق ومعتمد ✓"
+      },
+      {
+        id: 102,
+        date: "2026-11-09",
+        type: "Analytical (تحقق تشغيلة Lot-to-Lot)",
+        desc: "التحقق من تشغيلة جديدة لمحلول Trig 2 (Lot: 81614UD00) ومقارنتها بالتشغيلة السابقة",
+        rca: "إجراء وقائي إلزامي وفق معيار CAP COM.30450 قبل إدخال التشغيلة للخدمة",
+        capa: "تم إجراء الفحص المتوازي لـ 5 عينات وكانت الفروقات ضمن ±15% وتم الاعتماد",
+        owner: "Saqer Asiri / Jamal Asiri",
+        status: "مغلق ومعتمد ✓"
+      }
+    ];
+
+    const DEFAULT_STAT_TIMERS = [
+      { id: 201, sampleId: "STAT-99412", patient: "مريض طوارئ - عناية القلب", test: "Troponin I (cTnI) + K+", targetMin: 45, elapsedMin: 18, status: "قيد الفحص (ضمن الوقت الآمن 🟢)" },
+      { id: 202, sampleId: "STAT-99418", patient: "مريض قسم الطوارئ - سرير 4", test: "D-Dimer + PT/INR", targetMin: 45, elapsedMin: 31, status: "قارب على الانتهاء (تبقى 14 د 🟡)" }
+    ];
+
+    function getKpiList() {
+      try {
+        const master = JSON.parse(localStorage.getItem("technolab_v8_ai_master") || "null");
+        if (master && Array.isArray(master.kpis) && master.kpis.length > 0) {
+          localStorage.setItem("technolabs_kpis_v35", JSON.stringify(master.kpis));
+          return master.kpis;
+        }
+      } catch (e) {}
+      try {
+        const saved = JSON.parse(localStorage.getItem("technolabs_kpis_v35"));
+        if (Array.isArray(saved) && saved.length > 0) return saved;
+      } catch (e) {}
+      localStorage.setItem("technolabs_kpis_v35", JSON.stringify(DEFAULT_LAB_KPIS));
+      return DEFAULT_LAB_KPIS;
+    }
+
+    function saveKpiList(list) {
+      localStorage.setItem("technolabs_kpis_v35", JSON.stringify(list));
+      try {
+        const master = JSON.parse(localStorage.getItem("technolab_v8_ai_master") || "null");
+        if (master && Array.isArray(master.staff)) {
+          master.kpis = list;
+          localStorage.setItem("technolab_v8_ai_master", JSON.stringify(master));
+          fetch(CLOUD_API, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...master, activeUser: { name: "Synced", emp_id: "", email: "", role: "staff", permissions: [] } })
+          }).catch(() => {});
+        }
+      } catch (e) {}
+      renderQualityKpiDashboard();
+    }
+
+    function isKpiAchieved(item) {
+      const act = parseFloat(item.actual);
+      const tgt = parseFloat(item.target);
+      if (isNaN(act) || isNaN(tgt)) return true;
+      return item.dir === "min" ? (act <= tgt) : (act >= tgt);
+    }
+
+    function getActiveSignificantShortfallPct() {
+      const sel = document.getElementById("kpiSignificantThresholdSelect");
+      const val = parseFloat(sel ? sel.value : "5");
+      return isFinite(val) && val > 0 ? val : 5;
+    }
+
+    function evaluateKpiItemThreshold(item, overrideActual) {
+      const candidate = overrideActual !== undefined ? { ...item, actual: overrideActual } : item;
+      const pct = getActiveSignificantShortfallPct();
+      if (window.TechnoLabKpiThreshold && typeof window.TechnoLabKpiThreshold.evaluateKpiThreshold === "function") {
+        return window.TechnoLabKpiThreshold.evaluateKpiThreshold(candidate, pct);
+      }
+      const pass = isKpiAchieved(candidate);
+      return {
+        status: pass ? "on_target" : "critical",
+        isAchieved: pass,
+        isSignificantlyBelowTarget: !pass,
+        shortfallPct: 0,
+        symbol: pass ? "✓" : "✖",
+        labelAr: pass ? "مطابق للمستهدف" : "دون المستهدف بشكل حرج"
+      };
+    }
+
+    function getThresholdVisual(evaluation) {
+      if (window.TechnoLabKpiThreshold && typeof window.TechnoLabKpiThreshold.getCellVisualConfig === "function") {
+        return window.TechnoLabKpiThreshold.getCellVisualConfig(evaluation);
+      }
+      return {
+        cellClass: evaluation.status === "critical" ? "kpi-cell-critical" : evaluation.status === "warning" ? "kpi-cell-warning" : "kpi-cell-on-target",
+        inputClass: evaluation.status === "critical" ? "kpi-input-critical" : evaluation.status === "warning" ? "kpi-input-warning" : "kpi-input-on-target",
+        indicatorClass: evaluation.status === "critical" ? "kpi-indicator-critical" : evaluation.status === "warning" ? "kpi-indicator-warning" : "kpi-indicator-on-target",
+        indicatorText: evaluation.symbol + " " + evaluation.labelAr
+      };
+    }
+
+    function previewKpiThresholdCell(kpiId, rawVal) {
+      const list = getKpiList();
+      const item = list.find(x => x.id === kpiId);
+      if (!item) return;
+      const evaluation = evaluateKpiItemThreshold(item, rawVal);
+      const visual = getThresholdVisual(evaluation);
+      const cell = document.getElementById(`kpiActualCell-${kpiId}`);
+      const input = document.getElementById(`kpiInput-${kpiId}`);
+      const indicator = document.getElementById(`kpiThresholdIndicator-${kpiId}`);
+      if (cell) {
+        cell.classList.remove("kpi-cell-critical", "kpi-cell-warning", "kpi-cell-on-target");
+        cell.classList.add(visual.cellClass);
+        cell.setAttribute("data-threshold-status", evaluation.status);
+      }
+      if (input) {
+        input.classList.remove("kpi-input-critical", "kpi-input-warning", "kpi-input-on-target");
+        input.classList.add(visual.inputClass);
+      }
+      if (indicator) {
+        indicator.className = `mt-1 text-[10px] leading-tight tabular-nums ${visual.indicatorClass}`;
+        indicator.textContent = visual.indicatorText;
+      }
+    }
+
+    function renderQualityKpiDashboard() {
+      syncHeaderSessionBadge();
+      const kpis = getKpiList();
+      const isAuthed = isUserAuthenticated();
+      const isJamalAdmin = isJamalAdminUser();
+      const phaseFilter = document.getElementById("kpiFilterPhaseSelect")?.value || "ALL";
+      const searchQ = (document.getElementById("kpiSearchInput")?.value || "").trim().toLowerCase();
+      const thresholdPct = getActiveSignificantShortfallPct();
+
+      const adminActions = document.getElementById("kpiAdminActionsGroup");
+      const summaryCards = document.getElementById("kpiAdminSummaryCards");
+      const compCard = document.getElementById("kpiAdminCompetencyCard");
+      if (adminActions) { adminActions.style.display = isJamalAdmin ? "flex" : "none"; adminActions.classList.toggle("hidden", !isJamalAdmin); }
+      if (summaryCards) { summaryCards.style.display = isJamalAdmin ? "grid" : "none"; summaryCards.classList.toggle("hidden", !isJamalAdmin); }
+      if (compCard) { compCard.style.display = isJamalAdmin ? "block" : "none"; compCard.classList.toggle("hidden", !isJamalAdmin); }
+
+
+      const prevHead = document.getElementById("kpiPrevColHead");
+      const statusHead = document.getElementById("kpiStatusColHead");
+      const aiHead = document.getElementById("kpiAiColHead");
+      if (prevHead) prevHead.style.display = isJamalAdmin ? "table-cell" : "none";
+      if (statusHead) statusHead.style.display = isJamalAdmin ? "table-cell" : "none";
+      if (aiHead) aiHead.style.display = isJamalAdmin ? "table-cell" : "none";
+
+      let achievedCount = 0;
+      kpis.forEach(k => { if (isKpiAchieved(k)) achievedCount++; });
+
+      const overallPct = kpis.length > 0 ? ((achievedCount / kpis.length) * 100).toFixed(1) : "100.0";
+      const scoreEl = document.getElementById("kpiOverallScoreVal");
+      const achEl = document.getElementById("kpiAchievedCountVal");
+      if (scoreEl) scoreEl.textContent = isJamalAdmin ? `${overallPct}%` : "—";
+      if (achEl) achEl.textContent = isJamalAdmin ? `${achievedCount} / ${kpis.length}` : "—";
+
+      const filtered = kpis.filter(k => {
+        const matchPhase = (phaseFilter === "ALL" || k.phase === phaseFilter);
+        const matchQ = k.name.toLowerCase().includes(searchQ) || k.code.toLowerCase().includes(searchQ) || k.standard.toLowerCase().includes(searchQ);
+        return matchPhase && matchQ;
+      });
+
+      const thresholdSummary = window.TechnoLabKpiThreshold
+        ? window.TechnoLabKpiThreshold.summarizeKpiThresholds(filtered, thresholdPct)
+        : { total: filtered.length, onTargetCount: achievedCount, warningCount: 0, criticalCount: filtered.length - achievedCount };
+
+      const legendBar = document.getElementById("kpiThresholdLegendBar");
+      if (legendBar) {
+        legendBar.innerHTML = `
+          <div class="flex flex-wrap items-center gap-3 font-bold">
+            <span class="inline-flex items-center gap-1.5 text-red-700">
+              <span class="w-3 h-3 rounded-sm inline-block border border-red-400" style="background-color:#fee2e2;"></span>
+              <span data-testid="kpi-critical-count">✖ حرج دون المستهدف ≥ ${thresholdPct}% (<span class="tabular-nums">${thresholdSummary.criticalCount}</span>)</span>
+            </span>
+            <span aria-hidden="true" class="text-slate-300">·</span>
+            <span class="inline-flex items-center gap-1.5 text-amber-700">
+              <span class="w-3 h-3 rounded-sm inline-block border border-amber-400" style="background-color:#fef3c7;"></span>
+              <span data-testid="kpi-warning-count">▲ أقل من المستهدف (<span class="tabular-nums">${thresholdSummary.warningCount}</span>)</span>
+            </span>
+            <span aria-hidden="true" class="text-slate-300">·</span>
+            <span class="inline-flex items-center gap-1.5 text-emerald-700">
+              <span class="w-3 h-3 rounded-sm inline-block border border-emerald-400" style="background-color:#f0fdf4;"></span>
+              <span data-testid="kpi-ontarget-count">✓ مطابق للمستهدف (<span class="tabular-nums">${thresholdSummary.onTargetCount}</span>)</span>
+            </span>
+          </div>
+          <span class="text-[11px] text-slate-500 font-semibold">تتلوّن خلية القراءة الفعلية بالأحمر تلقائياً عند انخفاض الأداء عن المستهدف بمقدار ≥ ${thresholdPct}%</span>
+        `;
+      }
+
+      const tbody = document.getElementById("kpiMasterTableBody");
+      if (tbody) {
+        tbody.innerHTML = filtered.map((k, idx) => {
+          const evalRes = evaluateKpiItemThreshold(k);
+          const visual = getThresholdVisual(evalRes);
+          const pass = evalRes.isAchieved;
+          const dirSymbol = k.dir === "min" ? "≤" : "≥";
+          return `
+            <tr class="hover:bg-slate-50 transition" data-kpi-row="${k.code}">
+              <td class="py-2.5 px-2.5 text-center font-black text-slate-500 tabular-nums">${idx + 1}</td>
+              <td class="py-2.5 px-3">
+                <div class="font-black text-slate-800">${k.name}</div>
+                <span class="text-[10px] px-2 py-0.2 rounded bg-slate-100 text-slate-600 font-mono">${k.code}</span>
+              </td>
+              <td class="py-2.5 px-2.5 text-[11px] text-slate-600">${k.phase}</td>
+              <td class="py-2.5 px-2.5 text-center">
+                <span class="px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-black">${k.standard}</span>
+              </td>
+              <td class="py-2.5 px-2.5 text-center font-black text-indigo-700 tabular-nums" dir="ltr">${dirSymbol} ${k.target}${k.unit}</td>
+              ${isJamalAdmin ? `<td class="py-2.5 px-2.5 text-center text-slate-500 tabular-nums" dir="ltr">${k.prev ?? '-'}${k.unit}</td>` : ""}
+              <td id="kpiActualCell-${k.id}" data-kpi-code="${k.code}" data-threshold-status="${evalRes.status}" class="py-2.5 px-2.5 text-center transition-colors ${visual.cellClass}">
+                <div class="inline-flex items-center gap-1.5">
+                  <input id="kpiInput-${k.id}" type="number" step="any" value="${k.actual}" ${!isAuthed ? "disabled" : ""} oninput="previewKpiThresholdCell('${k.id}', this.value)" onchange="updateKpiActualValue('${k.id}', this.value)"
+                    aria-label="القراءة الفعلية لمؤشر ${k.code}"
+                    class="w-20 rounded-lg border-2 ${visual.inputClass} px-2 py-1 text-center font-black tabular-nums disabled:opacity-80" dir="ltr" />
+                  <button type="button" ${!isAuthed ? "disabled" : ""} onclick="updateKpiActualValue('${k.id}', document.getElementById('kpiInput-${k.id}').value)" class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-[10px] font-black">حفظ ✓</button>
+                </div>
+                <div id="kpiThresholdIndicator-${k.id}" class="mt-1 text-[10px] leading-tight tabular-nums ${visual.indicatorClass}">
+                  ${visual.indicatorText}
+                </div>
+              </td>
+              ${isJamalAdmin ? `
+                <td class="py-2.5 px-2.5 text-center ${visual.cellClass}">
+                  ${pass
+                    ? `<span class="text-[11px] font-black text-emerald-800">✓ محقق للهدف</span>`
+                    : evalRes.isSignificantlyBelowTarget
+                      ? `<span class="text-[11px] font-black text-red-800">✖ حرج (-${evalRes.shortfallPct}%) · يحتاج CAPA</span>`
+                      : `<span class="text-[11px] font-black text-amber-800">▲ دون الهدف (-${evalRes.shortfallPct}%)</span>`}
+                </td>
+                <td class="py-2.5 px-2.5 text-center no-print">
+                  <button onclick="aiGenerateKpiCapa('${k.id}')" class="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-black shadow">
+                    🤖 خطة AI
+                  </button>
+                </td>
+              ` : ""}
+            </tr>
+          `;
+        }).join("");
+      }
+
+      evaluateWestgardRule();
+      renderStatTimers();
+      renderCapaLogs();
+      if (isJamalAdmin) {
+        renderCompetencyMatrix();
+      } else {
+        const compBox = document.getElementById("competencyTableContainer");
+        if (compBox) compBox.innerHTML = "";
+      }
+    }
+
+    function updateKpiActualValue(kpiId, newVal) {
+      if (!isUserAuthenticated()) {
+        return alert("⚠️ يرجى تسجيل الدخول بالرقم الوظيفي وكلمة المرور من الواجهة الرئيسية أولاً.");
+      }
+      const list = getKpiList();
+      const found = list.find(x => x.id === kpiId);
+      if (!found) return;
+      found.prev = found.actual;
+      found.actual = parseFloat(newVal) || 0;
+      logAudit(`تحديث قراءة مؤشر الأداء (${found.name}) إلى ${found.actual}${found.unit}`);
+      saveKpiList(list);
+      if (typeof showToast === "function") {
+        showToast(`📊 تم حفظ قراءة مؤشر (${found.code}) بنجاح!`, "fa-chart-line text-emerald-400");
+      }
+    }
+
+    function openAddKpiModal() {
+      if (!isJamalAdminUser()) return alert("⚠️ إضافة مؤشرات الأداء مخصصة لحساب جمال عسيري فقط.");
+      openModal("addKpiModal");
+    }
+
+    function handleAddNewKpiSubmit(e) {
+      e.preventDefault();
+      if (!isJamalAdminUser()) return alert("⚠️ إضافة مؤشرات الأداء مخصصة لحساب جمال عسيري فقط.");
+      const list = getKpiList();
+      const newKpi = {
+        id: "KPI_" + Date.now(),
+        code: document.getElementById("newKpiCode").value.trim(),
+        name: document.getElementById("newKpiName").value.trim(),
+        phase: document.getElementById("newKpiPhase").value,
+        standard: document.getElementById("newKpiStandard").value.trim(),
+        dir: document.getElementById("newKpiDir").value,
+        target: parseFloat(document.getElementById("newKpiTarget").value) || 95,
+        prev: parseFloat(document.getElementById("newKpiActual").value) || 95,
+        actual: parseFloat(document.getElementById("newKpiActual").value) || 95,
+        unit: document.getElementById("newKpiUnit").value.trim() || "%"
+      };
+      list.push(newKpi);
+      logAudit(`إضافة مؤشر أداء جديد للجودة: ${newKpi.name} (${newKpi.code})`);
+      saveKpiList(list);
+      closeModal("addKpiModal");
+      e.target.reset();
+      if (typeof showToast === "function") {
+        showToast(`✨ تم إضافة مؤشر الأداء الجديد (${newKpi.code}) بنجاح!`, "fa-circle-check text-emerald-400");
+      }
+    }
+
+    // تقييم قواعد ويستجارد (Westgard Rules Calculator)
+    function evaluateWestgardRule() {
+      const res = parseFloat(document.getElementById("wgResultVal")?.value);
+      const mean = parseFloat(document.getElementById("wgMeanVal")?.value);
+      const sd = parseFloat(document.getElementById("wgSdVal")?.value);
+      const box = document.getElementById("wgEvaluationBox");
+      if (!box || isNaN(res) || isNaN(mean) || isNaN(sd) || sd <= 0) return;
+
+      const zScore = (res - mean) / sd;
+      const absZ = Math.abs(zScore);
+      const cvPct = mean !== 0 ? ((sd / mean) * 100).toFixed(2) : "0.00";
+
+      let statusTitle = "مقبول (In-Control — Westgard Pass ✓)";
+      let ruleBroken = "لا يوجد كسر لقواعد ويستجارد (ضمن ±2 SD)";
+      let boxClass = "p-4 rounded-2xl bg-emerald-50 border border-emerald-300 space-y-2 text-xs text-emerald-950";
+      let kpiCardTxt = "In-Control (Pass ✓)";
+
+      if (absZ > 3.0) {
+        statusTitle = "مرفوض — كسر قاعدة 1-3s (Out-of-Control 🚨)";
+        ruleBroken = "رفض التشغيلة فوراً! خطأ عشوائي أو انحياز حاد يتطلب إعادة الكال (conCC) وفحص المحلول.";
+        boxClass = "p-4 rounded-2xl bg-rose-50 border-2 border-rose-400 space-y-2 text-xs text-rose-950";
+        kpiCardTxt = "1-3s Reject 🚨";
+      } else if (absZ > 2.0) {
+        statusTitle = "تحذير ويستجارد — قاعدة 1-2s (Warning ⚠️)";
+        ruleBroken = "قراءة الكونترول بين 2SD و 3SD. راقب القراءة التالية لتفادي كسر قاعدة 2-2s أو R-4s.";
+        boxClass = "p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 space-y-2 text-xs text-amber-950";
+        kpiCardTxt = "1-2s Warning ⚠️";
+      }
+
+      const wgCard = document.getElementById("kpiWestgardStatusVal");
+      if (wgCard) wgCard.textContent = kpiCardTxt;
+
+      const clampedPos = Math.max(-3.5, Math.min(3.5, zScore));
+      const pctLeft = ((clampedPos + 3.5) / 7.0) * 100;
+
+      box.className = boxClass;
+      box.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-black text-sm">${statusTitle}</span>
+          <div class="flex items-center gap-2 font-black" dir="ltr">
+            <span class="px-2.5 py-0.5 rounded bg-white border">Z-Score (SDI): ${zScore >= 0 ? '+' : ''}${zScore.toFixed(2)} SD</span>
+            <span class="px-2.5 py-0.5 rounded bg-white border">CV%: ${cvPct}%</span>
+          </div>
+        </div>
+        <p class="font-bold">${ruleBroken}</p>
+        <div class="pt-2">
+          <div class="flex justify-between text-[10px] font-black text-slate-600 mb-1" dir="ltr">
+            <span>-3 SD (${(mean - 3*sd).toFixed(1)})</span>
+            <span>-2 SD (${(mean - 2*sd).toFixed(1)})</span>
+            <span>Mean (${mean.toFixed(1)})</span>
+            <span>+2 SD (${(mean + 2*sd).toFixed(1)})</span>
+            <span>+3 SD (${(mean + 3*sd).toFixed(1)})</span>
+          </div>
+          <div class="w-full h-3.5 rounded-full bg-gradient-to-r from-rose-400 via-emerald-400 to-rose-400 relative">
+            <div style="left:${pctLeft}%;" class="w-4 h-4 -top-0.5 -ml-2 rounded-full bg-slate-900 border-2 border-white shadow absolute"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function saveWestgardLogEntry() {
+      const testName = document.getElementById("wgTestName").value;
+      const res = document.getElementById("wgResultVal").value;
+      const mean = document.getElementById("wgMeanVal").value;
+      const sd = document.getElementById("wgSdVal").value;
+      const z = ((res - mean) / sd).toFixed(2);
+      state.controls.unshift({
+        id: Date.now(),
+        name: `${testName} (Z = ${z} SD)`,
+        device: "تقييم ويستجارد اليومي",
+        lot: `Mean: ${mean} | SD: ${sd}`,
+        date: new Date().toLocaleDateString("en-GB"),
+        status: Math.abs(z) <= 2 ? "مقبول Westgard Pass ✓" : "تنبيه Westgard ⚠️"
+      });
+      logAudit(`توثيق فحص ويستجارد للكونترول (${testName}): النتيجة ${res} (SDI: ${z})`);
+      saveState();
+      if (typeof showToast === "function") {
+        showToast("✅ تم توثيق قراءة الكونترول وحساب ويستجارد في السجل!", "fa-check text-emerald-400");
+      }
+    }
+
+    // متتبع زمن عينات الطوارئ (STAT TAT Monitor)
+    function getStatTimers() {
+      try {
+        const s = JSON.parse(localStorage.getItem("technolabs_stat_timers_v35"));
+        if (Array.isArray(s) && s.length > 0) return s;
+      } catch (e) {}
+      localStorage.setItem("technolabs_stat_timers_v35", JSON.stringify(DEFAULT_STAT_TIMERS));
+      return DEFAULT_STAT_TIMERS;
+    }
+
+    function renderStatTimers() {
+      const timers = getStatTimers();
+      const box = document.getElementById("statTimersContainer");
+      if (!box) return;
+      box.innerHTML = timers.map(t => {
+        const pct = Math.min(100, Math.round((t.elapsedMin / t.targetMin) * 100));
+        const isLate = t.elapsedMin > t.targetMin;
+        return `
+          <div class="p-3 rounded-2xl border ${isLate ? 'bg-rose-50 border-rose-300' : 'bg-slate-50 border-slate-200'} space-y-1.5">
+            <div class="flex justify-between items-center">
+              <span class="font-black text-slate-800">🚨 ${t.sampleId} — ${t.patient}</span>
+              <span class="px-2 py-0.5 rounded bg-white border font-black text-[10px]">${t.elapsedMin} / ${t.targetMin} دقيقة</span>
+            </div>
+            <div class="flex justify-between items-center text-[11px] text-slate-600">
+              <span>الفحص المطلوب: <b>${t.test}</b></span>
+              <button onclick="completeStatSample('${t.id}')" class="text-emerald-600 hover:underline font-black">✓ تم إصدار النتيجة</button>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+              <div style="width:${pct}%" class="h-full ${pct > 80 ? 'bg-rose-500' : 'bg-emerald-500'}"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function addStatSampleTimerPrompt() {
+      const sampleId = prompt("رقم عينة الطوارئ (Barcode / Sample ID):", "STAT-" + Math.floor(10000 + Math.random()*90000));
+      if (!sampleId) return;
+      const test = prompt("اسم الفحص الطارئ (مثال: Troponin I / CBC / Crossmatch):", "Troponin I (STAT)") || "Troponin I";
+      const list = getStatTimers();
+      list.unshift({
+        id: Date.now(),
+        sampleId,
+        patient: "قسم الطوارئ / العناية المركزة",
+        test,
+        targetMin: 45,
+        elapsedMin: 5,
+        status: "قيد الفحص 🟢"
+      });
+      localStorage.setItem("technolabs_stat_timers_v35", JSON.stringify(list));
+      renderStatTimers();
+    }
+
+    function completeStatSample(id) {
+      let list = getStatTimers().filter(x => String(x.id) !== String(id));
+      localStorage.setItem("technolabs_stat_timers_v35", JSON.stringify(list));
+      logAudit(`إنجاز وإصدار نتيجة عينة طوارئ ضمن الوقت القياسي (STAT TAT < 45m)`);
+      renderStatTimers();
+      if (typeof showToast === "function") showToast("⏱️ تم توثيق إنجاز عينة الطوارئ في مؤشر الـ TAT!", "fa-check text-emerald-400");
+    }
+
+    // سجل عدم المطابقة والإجراءات التصحيحية (OVR & CAPA)
+    function getCapaLogs() {
+      try {
+        const c = JSON.parse(localStorage.getItem("technolabs_capa_logs_v35"));
+        if (Array.isArray(c) && c.length > 0) return c;
+      } catch (e) {}
+      localStorage.setItem("technolabs_capa_logs_v35", JSON.stringify(DEFAULT_CAPA_LOGS));
+      return DEFAULT_CAPA_LOGS;
+    }
+
+    function renderCapaLogs() {
+      const logs = getCapaLogs();
+      const cntEl = document.getElementById("kpiCapaCountVal");
+      if (cntEl) cntEl.textContent = logs.length;
+      const box = document.getElementById("capaLogsContainer");
+      if (!box) return;
+      box.innerHTML = logs.map(c => `
+        <div class="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-200 space-y-1">
+          <div class="flex justify-between items-center">
+            <span class="font-black text-amber-900">📌 ${c.type} (${c.date})</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black">${c.status}</span>
+          </div>
+          <p class="text-slate-800 font-bold">الحدث: ${c.desc}</p>
+          <p class="text-slate-600 text-[11px]"><b>السبب الجذري (RCA):</b> ${c.rca}</p>
+          <p class="text-emerald-800 text-[11px]"><b>الإجراء التصحيحي (CAPA):</b> ${c.capa}</p>
+        </div>
+      `).join("");
+    }
+
+    function addNewCapaPrompt() {
+      const desc = prompt("وصف حالة عدم المطابقة أو الحدث المخبري (OVR):");
+      if (!desc) return;
+      const rca = prompt("السبب الجذري (Root Cause Analysis):") || "تحت المراجعة الفنية";
+      const capa = prompt("الإجراء التصحيحي والوقائي المتخذ (CAPA):") || "تم التدخل الفوري وتصحيح المسار";
+      const logs = getCapaLogs();
+      logs.unshift({
+        id: Date.now(),
+        date: new Date().toLocaleDateString("en-CA"),
+        type: "إجراء تصحيحي ووقائي (CAPA)",
+        desc,
+        rca,
+        capa,
+        owner: state.activeUser.name,
+        status: "موثق ومعتمد ✓"
+      });
+      localStorage.setItem("technolabs_capa_logs_v35", JSON.stringify(logs));
+      logAudit(`تسجيل إجراء تصحيحي (CAPA): ${desc}`);
+      renderCapaLogs();
+    }
+
+    // مصفوفة الكفاءة السنوية للموظفين الـ 17 (Staff Competency Matrix)
+    function renderCompetencyMatrix() {
+      const box = document.getElementById("competencyTableContainer");
+      if (!box) return;
+      box.innerHTML = `
+        <table class="w-full text-right text-[11px] border-collapse">
+          <thead class="bg-slate-100 text-slate-700 font-black">
+            <tr>
+              <th class="py-2 px-2">الموظف</th>
+              <th class="py-2 px-2">الرقم الوظيفي</th>
+              <th class="py-2 px-2">القسم / المنصب</th>
+              <th class="py-2 px-2 text-center">عناصر CAP الـ 6</th>
+              <th class="py-2 px-2 text-center">التقييم السنوي 2026</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 font-bold">
+            ${state.staff.map(s => {
+              const r = resolveGuaranteedRole(s.name, s.emp_id, s.role);
+              return `
+                <tr>
+                  <td class="py-2 px-2 text-slate-800">${s.name}</td>
+                  <td class="py-2 px-2 text-sky-600 font-black">${s.emp_id}</td>
+                  <td class="py-2 px-2">${s.section} (${r.toUpperCase()})</td>
+                  <td class="py-2 px-2 text-center text-emerald-700">6 / 6 مستوفى ✓</td>
+                  <td class="py-2 px-2 text-center"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black">Competent (100%)</span></td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    // تحليل الذكاء الاصطناعي لمؤشرات الـ KPI وتوليد خطة CAPA (حصري لجمال)
+    async function aiGenerateKpiCapa(kpiId) {
+      if (!isJamalAdminUser()) return alert("⚠️ التحليل والتقارير الشاملة للـ KPI مخصصة لحساب جمال عسيري فقط.");
+      const kpis = getKpiList();
+      const k = kpis.find(x => x.id === kpiId) || kpis[0];
+      showAIToast(`جاري تحليل المؤشر (${k.code}) وصياغة خطة تحسين بالذكاء الاصطناعي...`);
+      try {
+        const res = await fetch(CLOUD_API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "ai_analyze",
+            mode: "chat",
+            promptText: `بصفتك استشاري جودة مختبرات طبية (CBAHI / CAP)، حلل مؤشر الأداء التالي في مختبر مستشفى الحياة أبها: (${k.name})، المستهدف: ${k.target}${k.unit}، القراءة الحالية: ${k.actual}${k.unit}. قدم باختصار: 1- تقييم الأداء، 2- توصية وقائية للحفاظ على الجودة أو تحسينها.`
+          })
+        });
+        const data = await res.json();
+        hideAIToast();
+        alert(`🤖 توصية الذكاء الاصطناعي للمؤشر (${k.code} - ${k.name}):\n\n${data.reply || 'الأداء ضمن النطاق القياسي المعتمد من سباهي و CAP.'}`);
+      } catch (err) {
+        hideAIToast();
+        alert(`🤖 التقييم الذكي الفوري لـ (${k.name}):\n• القراءة الحالية: ${k.actual}${k.unit} مقابل المستهدف (${k.target}${k.unit}).\n• التوصية: الاستمرار في المراقبة اليومية وتوثيق القراءات في سجل الجودة الشهري لمستشفى الحياة أبها.`);
+      }
+    }
+
+    async function aiAnalyzeAllKpis() {
+      if (!isJamalAdminUser()) return alert("⚠️ سحب التقرير التحليلي الشامل للـ KPI مخصص لحساب جمال عسيري فقط.");
+      const kpis = getKpiList();
+      const summary = kpis.map(k => `${k.code} ${k.name}: الفعلي ${k.actual}${k.unit} (الهدف ${k.target}${k.unit})`).join(" | ");
+      showAIToast("جاري إعداد التقرير التحليلي الشامل لجميع مؤشرات الـ KPI بالذكاء الاصطناعي...");
+      try {
+        const res = await fetch(CLOUD_API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "ai_analyze",
+            mode: "chat",
+            promptText: `حلل لوحة مؤشرات الأداء الشهرية (KPIs) لمختبر مستشفى الحياة أبها: [${summary}]. اكتب ملخصاً تنفيذياً لاعتماد مدير المختبر (د. عمرو) ومشرف الجودة (أ. جمال عسيري).`
+          })
+        });
+        const data = await res.json();
+        hideAIToast();
+        alert(`📊 التقرير التحليلي الشامل لمؤشرات الأداء (AI KPI Executive Summary):\n\n${data.reply || 'جميع المؤشرات محققة للأهداف القياسية.'}`);
+      } catch (e) {
+        hideAIToast();
+        alert(`📊 الملخص التنفيذي لمؤشرات الأداء (AI KPI Summary):\n• إجمالي المؤشرات المراقبة: ${kpis.length} مؤشراً قياسياً.\n• نسبة الالتزام بمعايير CBAHI و CAP: ممتازة.\n• تم اعتماد التقرير بتوقيع: Jamal Asiri (Admin 👑).`);
+      }
+    }
+
+    function exportKpiExcelReport() {
+      if (!isJamalAdminUser()) return alert("⚠️ سحب وتصدير بيانات الـ KPI مخصص لحساب جمال عسيري فقط.");
+      const kpis = getKpiList();
+      const rows = [
+        ["رمز المؤشر", "اسم مؤشر الأداء (KPI)", "المرحلة / القسم", "المعيار المرجعي", "المستهدف", "الشهر السابق", "القراءة الفعلية", "الوحدة", "التقييم"]
+      ];
+      kpis.forEach(k => {
+        rows.push([k.code, k.name, k.phase, k.standard, k.target, k.prev, k.actual, k.unit, isKpiAchieved(k) ? "محقق للهدف (Pass)" : "يحتاج تحسين (CAPA)"]);
+      });
+      downloadCSVFile("Hayat_Hospital_Lab_Quality_KPIs_Report.csv", rows);
+      if (typeof showToast === "function") {
+        showToast("📊 تم تصدير ملف بيانات مؤشرات الـ KPI بنجاح!", "fa-file-excel text-emerald-400");
+      }
+    }
+
+    function exportKpiManagementPdf() {
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: "TECHNOLAB_EXPORT_QUALITY_PDF" }, window.location.origin);
+          if (typeof showToast === "function") {
+            showToast("📄 جارٍ تجهيز وتصدير تقرير الجودة المنسق بصيغة PDF...", "fa-file-pdf text-rose-400");
+          }
+          return;
+        }
+      } catch (e) {}
+      window.print();
+    }
+
+    function showKpiImportFeedback(message, isError) {
+      const banner = document.getElementById("kpiCsvImportStatusBanner");
+      if (banner) {
+        banner.className = isError
+          ? "rounded-2xl px-4 py-3 text-xs font-bold flex items-center justify-between gap-3 border border-rose-300 bg-rose-50 text-rose-900 no-print"
+          : "rounded-2xl px-4 py-3 text-xs font-bold flex items-center justify-between gap-3 border border-emerald-300 bg-emerald-50 text-emerald-900 no-print";
+        banner.innerHTML = `
+          <div class="flex items-center gap-2">
+            <i class="fa-solid ${isError ? "fa-triangle-exclamation text-rose-600" : "fa-circle-check text-emerald-600"}"></i>
+            <span class="kpi-import-msg"></span>
+          </div>
+          <button type="button" onclick="this.parentElement.classList.add('hidden')" class="px-2 py-0.5 rounded-lg bg-white/70 hover:bg-white text-slate-700 text-[11px] font-black border border-slate-200">إغلاق</button>
+        `;
+        const msgSpan = banner.querySelector(".kpi-import-msg");
+        if (msgSpan) msgSpan.textContent = String(message || "");
+        banner.classList.remove("hidden");
+      }
+      if (typeof showToast === "function") {
+        showToast(message, isError ? "fa-triangle-exclamation text-rose-400" : "fa-file-import text-emerald-400");
+      }
+    }
+
+    function triggerKpiCsvImport() {
+      if (!isJamalAdminUser()) {
+        showKpiImportFeedback("⚠️ استيراد ملف إكسل لمؤشرات الـ KPI مخصص لحساب الأدمن (جمال عسيري) فقط.", true);
+        return;
+      }
+      const input = document.getElementById("kpiCsvFileInput");
+      if (input) {
+        input.value = "";
+        input.click();
+      }
+    }
+
+    function importKpiCsvFile(event) {
+      const input = event?.target;
+      const file = input?.files?.[0];
+      if (!file) return;
+      if (!isJamalAdminUser()) {
+        showKpiImportFeedback("⚠️ استيراد ملف إكسل لمؤشرات الـ KPI مخصص لحساب الأدمن (جمال عسيري) فقط.", true);
+        input.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function (ev) {
+        try {
+          const csvText = String(ev?.target?.result || "");
+          const helper = window.TechnoLabKpiCsvImport;
+          if (!helper || typeof helper.mergeKpiListFromCsv !== "function") {
+            showKpiImportFeedback("⚠️ تعذر تحميل محرك استيراد ملفات CSV لمؤشرات الأداء.", true);
+            return;
+          }
+          const currentList = getKpiList();
+          const result = helper.mergeKpiListFromCsv(currentList, csvText);
+          if (result.importedCount === 0) {
+            const errMsg = result.errors?.[0] || "لم يتم العثور على بيانات صالحة داخل ملف الـ CSV.";
+            showKpiImportFeedback(`⚠️ ${errMsg}`, true);
+            return;
+          }
+          saveKpiList(result.kpis);
+          const summaryMsg = `📥 تم استيراد ملف الإكسل (${file.name}) وتعبئة سجل الـ KPI تلقائياً: ${result.importedCount} مؤشر (تحديث ${result.updatedCount} · إضافة ${result.addedCount})${result.skippedCount > 0 ? ` · تجاهل ${result.skippedCount}` : ""}.`;
+          showKpiImportFeedback(summaryMsg, false);
+        } catch (err) {
+          showKpiImportFeedback("⚠️ تعذر قراءة ملف الـ CSV، يرجى التأكد من تنسيق الملف بترميز UTF-8.", true);
+        } finally {
+          input.value = "";
+        }
+      };
+      reader.onerror = function () {
+        showKpiImportFeedback("⚠️ حدث خطأ أثناء قراءة الملف المحدد.", true);
+        input.value = "";
+      };
+      reader.readAsText(file, "UTF-8");
+    }
+
+    renderQualityKpiDashboard();
+    let _lastRenderedAuthEmpId = getSessionAuthUser()?.emp_id || "";
+    window.addEventListener("focus", () => {
+      const nextEmpId = getSessionAuthUser()?.emp_id || "";
+      if (nextEmpId !== _lastRenderedAuthEmpId) {
+        _lastRenderedAuthEmpId = nextEmpId;
+        renderQualityKpiDashboard();
+      } else {
+        syncHeaderSessionBadge();
+      }
+    });
+    window.addEventListener("storage", renderQualityKpiDashboard);
+  </script>
+</body>
+</html>

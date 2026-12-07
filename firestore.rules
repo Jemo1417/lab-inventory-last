@@ -1,0 +1,252 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'alalkmy777@gmail.com';
+    }
+
+    // Never call isAdmin() inside allow list (avoids exists() O(n) read explosion).
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Synced verbatim with firebase-blueprint.json)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, expectedUid) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'department', 'role', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == expectedUid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && (!('department' in data) || (data.department is string && data.department.size() <= 80))
+        && data.role is string && data.role in ['staff', 'supervisor', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLabNote(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'content', 'category', 'status', 'pinned', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'content', 'category', 'status', 'pinned', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.category is string && data.category in ['shift', 'qc', 'inventory', 'capa']
+        && data.status is string && data.status in ['open', 'archived']
+        && data.pinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLabSite(data) {
+      return data.keys().hasAll(['ownerId', 'label', 'siteType', 'googlePlaceId', 'courierPriority', 'notes', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'label', 'siteType', 'googlePlaceId', 'courierPriority', 'notes', 'status', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && data.siteType is string && data.siteType in ['collection_hub', 'referral_lab', 'hospital', 'courier_depot']
+        && data.googlePlaceId is string && data.googlePlaceId.size() >= 5 && data.googlePlaceId.size() <= 256 && data.googlePlaceId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.courierPriority is string && data.courierPriority in ['routine', 'stat']
+        && data.notes is string && data.notes.size() <= 500
+        && data.status is string && data.status in ['active', 'inactive']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceLink(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceApp', 'resourceId', 'title', 'url', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceApp', 'resourceId', 'title', 'url', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.workspaceApp is string && data.workspaceApp in ['sheets', 'docs', 'slides', 'forms', 'drive', 'calendar', 'tasks']
+        && data.resourceId is string && data.resourceId.size() >= 1 && data.resourceId.size() <= 256 && data.resourceId.matches('^[a-zA-Z0-9_\\-\\.]+$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.url is string && data.url.size() >= 8 && data.url.size() <= 512 && data.url.matches('^https://[a-zA-Z0-9\\-\\.]+\\.google\\.com/.*$')
+        && data.notes is string && data.notes.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /admins/{adminId} (Admin Registry - Read-only to admins)
+    // -------------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || isBootstrappedAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /users/{userId} (Private Profiles - PII Isolated)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().role == 'staff') ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Owner updates display profile only (cannot escalate role)
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'updatedAt'])) ||
+          // Action: Admin updates profile or role
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'role', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /lab_notes/{noteId} (Cloud-Synced Lab Shift & CAPA Notes)
+    // -------------------------------------------------------------------------
+    match /lab_notes/{noteId} {
+      allow get: if isVerifiedUser() && isValidId(noteId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(noteId)
+        && isValidLabNote(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(noteId)
+        && isValidLabNote(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Owner edits an open note
+          (existing().ownerId == request.auth.uid
+            && existing().status != 'archived'
+            && incoming().status == 'open'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'pinned', 'updatedAt'])) ||
+          // Action: Owner archives an open note (terminal transition)
+          (existing().ownerId == request.auth.uid
+            && existing().status != 'archived'
+            && incoming().status == 'archived'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'pinned', 'updatedAt'])) ||
+          // Action: Admin override
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'status', 'pinned', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(noteId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /lab_sites/{siteId} (Google Maps Specimen Collection Sites)
+    // -------------------------------------------------------------------------
+    match /lab_sites/{siteId} {
+      allow get: if isVerifiedUser() && isValidId(siteId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(siteId)
+        && isValidLabSite(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(siteId)
+        && isValidLabSite(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Owner updates operational metadata
+          (existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'siteType', 'courierPriority', 'notes', 'status', 'updatedAt'])) ||
+          // Action: Admin override
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'siteType', 'googlePlaceId', 'courierPriority', 'notes', 'status', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(siteId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /workspace_links/{linkId} (Saved Google Workspace Resources)
+    // -------------------------------------------------------------------------
+    match /workspace_links/{linkId} {
+      allow get: if isVerifiedUser() && isValidId(linkId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(linkId)
+        && isValidWorkspaceLink(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(linkId)
+        && isValidWorkspaceLink(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Owner updates link title or notes
+          (existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'updatedAt'])) ||
+          // Action: Admin override
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'url', 'notes', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(linkId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}

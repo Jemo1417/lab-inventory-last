@@ -1,0 +1,164 @@
+name: Deploy TechnoLabs to Cloudflare Pages (technolabs.online)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - "**"
+  workflow_dispatch:
+    inputs:
+      skip_d1_migration:
+        description: "Skip Cloudflare D1 schema.sql migration"
+        required: false
+        type: boolean
+        default: false
+      sync_dns:
+        description: "Sync technolabs.online DNS (CNAME), Custom Domains & Full Strict SSL"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: cloudflare-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_PAGES_PROJECT: technolabs-online
+  CUSTOM_DOMAIN: technolabs.online
+  NODE_VERSION: "22"
+
+jobs:
+  build-test-deploy:
+    name: Build, Test & Deploy to Cloudflare Pages
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies (lockfile-aware)
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps --no-audit --no-fund
+          fi
+
+      - name: Verify Cloudflare Pages Config, Typecheck & Automated Unit Tests
+        run: |
+          npm run cf:verify
+          npm run lint
+          npm test
+
+      - name: Build production bundle (TechnoLabs CSS + Vite dist/ + Pages Functions)
+        env:
+          APP_URL: https://technolabs.online
+          CUSTOM_DOMAIN: ${{ env.CUSTOM_DOMAIN }}
+          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+        run: npm run build
+
+      - name: Check Required Cloudflare Secrets
+        id: cf_secrets
+        env:
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ] && [ "$HAS_ACCOUNT" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Skipping Cloudflare deployment because CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret is not configured in GitHub Repository Settings -> Secrets and variables -> Actions."
+          fi
+
+      - name: Ensure Cloudflare Pages Project Exists (Idempotent)
+        if: ${{ steps.cf_secrets.outputs.ready == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler pages project create technolabs-online --production-branch=main || true
+
+      - name: Apply Cloudflare D1 Schema Migration (Production / Idempotent)
+        if: ${{ steps.cf_secrets.outputs.ready == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') && vars.SKIP_D1_MIGRATION != 'true' && inputs.skip_d1_migration != true }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute technolabs_db --remote --file=schema.sql
+
+      - name: Sync Optional Runtime Secrets to Cloudflare Pages
+        if: ${{ steps.cf_secrets.outputs.ready == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ADMIN_SESSION_SECRET: ${{ secrets.ADMIN_SESSION_SECRET }}
+          ADMIN_RECOVERY_KEY: ${{ secrets.ADMIN_RECOVERY_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          WHATSAPP_API_TOKEN: ${{ secrets.WHATSAPP_API_TOKEN }}
+        run: |
+          sync_secret() {
+            local key="$1"
+            local val="$2"
+            if [ -n "$val" ]; then
+              printf '%s' "$val" | npx wrangler pages secret put "$key" --project-name=technolabs-online
+            fi
+          }
+          sync_secret "GEMINI_API_KEY" "$GEMINI_API_KEY"
+          sync_secret "ADMIN_SESSION_SECRET" "$ADMIN_SESSION_SECRET"
+          sync_secret "ADMIN_RECOVERY_KEY" "$ADMIN_RECOVERY_KEY"
+          sync_secret "RESEND_API_KEY" "$RESEND_API_KEY"
+          sync_secret "WHATSAPP_API_TOKEN" "$WHATSAPP_API_TOKEN"
+
+      - name: Deploy Production to Cloudflare Pages (technolabs-online)
+        id: deploy_prod
+        if: ${{ steps.cf_secrets.outputs.ready == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=technolabs-online --branch=main --commit-dirty=true
+
+      - name: Deploy Preview Branch to Cloudflare Pages
+        id: deploy_preview
+        if: ${{ steps.cf_secrets.outputs.ready == 'true' && github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=technolabs-online --branch=${{ github.ref_name }} --commit-dirty=true
+
+      - name: Sync Cloudflare DNS (CNAME), Custom Domains (technolabs.online) & Full Strict SSL
+        if: ${{ steps.cf_secrets.outputs.ready == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') && inputs.sync_dns != false }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          CLOUDFLARE_PAGES_PROJECT: ${{ env.CLOUDFLARE_PAGES_PROJECT }}
+          CUSTOM_DOMAIN: ${{ env.CUSTOM_DOMAIN }}
+        run: node scripts/configure-cloudflare-dns.mjs
+
+      - name: Post-Deploy Edge Health Probe & Summary
+        if: ${{ steps.cf_secrets.outputs.ready == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
+        run: |
+          echo "Probing Cloudflare Pages Edge API..."
+          curl -fsSL "https://technolabs-online.pages.dev/api/health" && echo ""
+          curl -fsSL "https://technolabs-online.pages.dev/api/worker?meta=1" && echo ""
+          echo "Probing custom domain https://technolabs.online ..."
+          curl -sSI --max-time 10 "https://technolabs.online" | head -n 5 || true
+          {
+            echo "### Cloudflare Pages Deployment Complete"
+            echo "- **Production Domain**: https://technolabs.online"
+            echo "- **WWW Domain**: https://www.technolabs.online"
+            echo "- **Pages Subdomain**: https://technolabs-online.pages.dev"
+            echo "- **Branch**: \`${GITHUB_REF_NAME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
